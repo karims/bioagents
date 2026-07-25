@@ -5,6 +5,14 @@ SKILLS = {
     "evaluate_risk": "Point out likely failure modes or impact.",
     "suggest_strategy": "Recommend a practical next step or plan.",
     "identify_tradeoffs": "Highlight benefits, costs, or tensions.",
+    "discover_experiences": "Find relevant places, areas, or experiences for a trip.",
+    "build_itinerary": "Sequence activities into a feasible travel day or trip.",
+    "allocate_budget": "Distribute estimated trip costs across useful categories.",
+    "plan_transport": "Recommend practical local mobility and transfer options.",
+    "recommend_food": "Suggest dining areas, meal strategies, or food experiences.",
+    "check_feasibility": "Check timing, geography, budget, and accessibility realism.",
+    "check_constraints": "Compare recommendations against stated user constraints.",
+    "identify_booking_priorities": "Identify items that should be verified or booked early.",
 }
 
 

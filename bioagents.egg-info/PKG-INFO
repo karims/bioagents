@@ -142,6 +142,35 @@ bioagents run demos/sample_task.json --policy bee --top-k 3
 
 ---
 
+# 🧳 Travel Planner
+
+Travel planning is a domain workflow built on the same generic BioAgents runtime. Specialized travel agents contribute destination, itinerary, budget, transportation, food, and feasibility perspectives; the `bee` policy explores options early and refines them later.
+
+The final composer turns ranked swarm insights into a structured itinerary. Prices, schedules, venue availability, and transport details are estimates that must be verified. This version does not make bookings.
+
+```bash
+bioagents travel-plan \
+  --destination "Paris, France" \
+  --origin "Toronto, Canada" \
+  --days 5 \
+  --budget 5000 \
+  --currency USD \
+  --travelers 2 \
+  --interests "art,wine,architecture" \
+  --local-transport public_transit \
+  --airport-transfer taxi \
+  --policy bee \
+  --top-k 8
+```
+
+You can also run the generic hypothesis workflow:
+
+```bash
+bioagents run demos/travel_paris.json
+```
+
+---
+
 # 🤔 Why not just use a single LLM or agent?
 
 ### ❌ Traditional approach

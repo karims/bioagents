@@ -1,0 +1,15 @@
+{
+  "task_type": "travel_planning",
+  "title": "Paris trip planning",
+  "data": {
+    "type": "text",
+    "content": "Destination: Paris, France\nOrigin: Toronto, Canada\nDuration: 5 days\nTravelers: 2 adults\nBudget: 5000 USD\nBudget includes flights: false\nBudget includes lodging: true\nInterests: art, wine, architecture\nPace: balanced\nLodging preference: hotel\nLocal transport: public_transit\nAirport transfer: taxi\nFood preferences: French cuisine, bakeries, wine bars\nDietary restrictions: no pork\nMust see: Louvre Museum, Montmartre\nNightlife: true\nGoal: identify a feasible, enjoyable, budget-aware itinerary with estimates that require verification."
+  },
+  "objective": "produce a feasible, enjoyable, budget-aware travel plan aligned with the supplied interests and constraints",
+  "config": {
+    "policy": "bee",
+    "max_steps": 3,
+    "top_k": 8,
+    "similarity_threshold": 0.85
+  }
+}

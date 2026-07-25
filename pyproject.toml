@@ -17,7 +17,7 @@ dev = ["pytest>=8,<9"]
 bioagents = "bioagents.cli.main:main"
 
 [tool.setuptools]
-packages = ["bioagents", "bioagents.cli", "bioagents.core", "bioagents.llm", "bioagents.agents", "bioagents.agents.code_analysis", "bioagents.agents.reasoning", "bioagents.agents.evaluation", "bioagents.registry", "bioagents.policies", "bioagents.datasources"]
+packages = ["bioagents", "bioagents.cli", "bioagents.core", "bioagents.llm", "bioagents.agents", "bioagents.agents.code_analysis", "bioagents.agents.reasoning", "bioagents.agents.evaluation", "bioagents.agents.travel", "bioagents.registry", "bioagents.policies", "bioagents.datasources", "bioagents.workflows", "bioagents.workflows.travel"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -11,4 +11,12 @@ TASK_AGENT_MAP = {
         "solution_agent",
         "critic_agent",
     ],
+    "travel_planning": [
+        "destination_researcher_agent",
+        "itinerary_planner_agent",
+        "budget_optimizer_agent",
+        "transport_planner_agent",
+        "food_experience_agent",
+        "feasibility_evaluator_agent",
+    ],
 }
