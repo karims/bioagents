@@ -9,6 +9,8 @@ BioAgents is not about generating answers.
 
 👉 It is about **evolving the best answer through competition**.
 
+BioAgents demonstrates how specialized agents, coordination policies, structured composition, and deterministic validation can be combined into domain workflows.
+
 ---
 
 # 🧠 TL;DR
@@ -19,6 +21,10 @@ BioAgents is not about generating answers.
 - Weak ideas decay, strong ones survive  
 - Similar ideas are merged  
 - You get a ranked set of insights  
+- Structured travel-planning workflow with specialized agents for destination research, itinerary planning, budget optimization, transport planning, food experiences, and feasibility evaluation
+- Policy-driven coordination using default, ant, bee, and immune strategies
+- Native structured output with deterministic validation and normalization
+- Budget, required-category, and verification-field normalization
 
 👉 Think: *a team of AI specialists reasoning together*
 
@@ -131,13 +137,13 @@ bioagents run demos/sample_task.json --policy bee --top-k 3
 
 ---
 
-# 🧳 Travel Planner
+# 🧳 Travel Planning Demo
 
 Travel planning is a domain workflow built on the same generic BioAgents runtime. Specialized travel agents produce ranked planning insights across destination, itinerary, budget, transportation, food, and feasibility perspectives; the `bee` policy explores options early and refines them later.
 
-An LLM composer normally synthesizes those ranked insights into a schema-validated itinerary. If the first structured result fails validation, BioAgents can make one repair attempt with `--composer-repair-attempts 1`. If a provider is configured and composition still fails, the command stops by default instead of silently returning a fallback plan. Use `--allow-fallback` to enable the documented deterministic fallback.
+An LLM composer normally synthesizes those ranked insights into a schema-validated itinerary. BioAgents then normalizes budget arithmetic, required budget categories, and verification fields before returning the final `TravelPlan` JSON.
 
-One requested currency governs all numeric cost fields, and monetary amounts are not embedded in prose. Prices are model estimates, not live quotes. Route groupings are approximate and require verification for routes, distances, accessibility, and travel times. This version does not make bookings.
+## Copy-paste demo
 
 ```bash
 bioagents travel-plan \
@@ -155,6 +161,45 @@ bioagents travel-plan \
   --composer-repair-attempts 1 \
   --composer-debug-output .bioagents/debug/paris-composer.json
 ```
+
+The workflow:
+
+1. Runs specialized travel agents.
+2. Coordinates their hypotheses using the selected swarm policy.
+3. Selects the highest-ranked insights.
+4. Composes a structured travel plan.
+5. Normalizes budget arithmetic and required verification fields.
+6. Validates the final output before returning it.
+
+## Workflow architecture
+
+```text
+Travel request
+    ↓
+Specialized agents
+    ↓
+Blackboard hypotheses
+    ↓
+Policy-based coordination
+    ↓
+Clustering and ranking
+    ↓
+Structured LLM composer
+    ↓
+Deterministic normalization
+    ↓
+Validated TravelPlan JSON
+```
+
+## Travel demo limitations
+
+This workflow is an architectural demonstration, not a booking product.
+
+- No live hotel, flight, transit, or attraction APIs
+- Prices are model-generated estimates
+- Routes, travel times, accessibility, and availability must be verified
+- No real booking or reservation execution
+- Different runs and policies may produce different recommendations
 
 Fallback mode:
 
@@ -227,11 +272,22 @@ Planned domains:
 
 # 🚀 Quickstart
 
+## Installation
+
 ```bash
 python -m pip install -e .
+```
 
+```bash
 bioagents run demos/sample_task.json
 bioagents run demos/sample_task.json --policy bee
+```
+
+## Development
+
+```bash
+python -m pip install -e '.[dev]'
+pytest
 ```
 
 ---
