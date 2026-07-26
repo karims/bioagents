@@ -229,7 +229,7 @@ def _validate_route_verification(plan: TravelPlan, issues: list[ValidationIssue]
         "routes": bool(re.search(r"\brout(?:e|es|ing)\b", text)),
         "distance": "distance" in text or "distances" in text,
         "accessibility": "accessibility" in text or "accessible" in text,
-        "travel times": bool(re.search(r"\b(?:travel time|travel times|journey time|journey times|transit duration|transit durations)\b", text)),
+        "travel times": bool(re.search(r"\b(?:travel time|travel times|journey time|journey times|transit time|transit times|transit duration|transit durations)\b", text)),
     }
     for concept, present in coverage.items():
         if not present:

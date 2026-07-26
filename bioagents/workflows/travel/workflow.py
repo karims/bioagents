@@ -34,6 +34,7 @@ class TravelPlannerWorkflow:
     composer_structured_output_used: bool = False
     composer_provider_mode: str | None = None
     composer_budget_normalized: bool = False
+    composer_verification_normalized: bool = False
 
     def run(
         self,
@@ -76,11 +77,13 @@ class TravelPlannerWorkflow:
             self.composer_structured_output_used = exc.structured_output_used
             self.composer_provider_mode = exc.provider_mode
             self.composer_budget_normalized = exc.budget_normalized
+            self.composer_verification_normalized = exc.verification_normalized
             if emit is not None:
                 emit("composer_mode=failed")
                 emit(f"composer_error={exc.category}")
                 emit(f"composer_provider_mode={exc.provider_mode or 'unknown'}")
                 emit(f"composer_budget_normalized={str(exc.budget_normalized).lower()}")
+                emit(f"composer_verification_normalized={str(exc.verification_normalized).lower()}")
                 emit(
                     "composer_initial_validation="
                     f"{'failed' if exc.initial_validation_errors else 'not_applicable'}"
@@ -106,11 +109,13 @@ class TravelPlannerWorkflow:
         self.composer_structured_output_used = result.structured_output_used
         self.composer_provider_mode = result.provider_mode
         self.composer_budget_normalized = result.budget_normalized
+        self.composer_verification_normalized = result.verification_normalized
         if emit is not None:
             emit(f"composer_mode={result.mode}")
             emit(f"composer_error={result.error_category or 'none'}")
             emit(f"composer_provider_mode={result.provider_mode or 'unknown'}")
             emit(f"composer_budget_normalized={str(result.budget_normalized).lower()}")
+            emit(f"composer_verification_normalized={str(result.verification_normalized).lower()}")
             emit(
                 "composer_initial_validation="
                 f"{'passed' if not result.initial_validation_errors and result.mode in {'llm_structured', 'deterministic_fallback'} else 'failed' if result.initial_validation_errors else 'not_applicable'}"

@@ -705,16 +705,52 @@ def test_route_verification_can_be_split_across_entries() -> None:
     assert TravelPlanComposer(MockProvider(json.dumps(payload)), repair_attempts=0).compose_result(_request(), []).mode == "llm_structured"
 
 
-def test_route_verification_synonyms_and_missing_concepts() -> None:
+def test_verification_normalization_keeps_complete_entries_unchanged() -> None:
+    payload = _valid_payload(
+        verification_required=[
+            "Check public transport routes.",
+            "Assess distances between activities.",
+            "Confirm accessibility at venues.",
+            "Verify expected travel times.",
+        ]
+    )
+
+    result = TravelPlanComposer(MockProvider(json.dumps(payload)), repair_attempts=0).compose_result(_request(), [])
+
+    assert result.verification_normalized is False
+    assert result.plan.verification_required == payload["verification_required"]
+
+
+def test_verification_normalization_appends_missing_concepts_without_repair() -> None:
+    payload = _valid_payload(verification_required=["Check public transport routes."])
+    provider = _CountingStructuredProvider(payload)
+
+    result = TravelPlanComposer(provider, repair_attempts=1).compose_result(_request(), [])
+
+    assert result.mode == "llm_structured"
+    assert result.repair_attempted is False
+    assert provider.calls == 1
+    assert result.verification_normalized is True
+    assert result.plan.verification_required == [
+        "Check public transport routes.",
+        "Verify distances between planned activities.",
+        "Confirm accessibility requirements and venue access.",
+        "Verify expected travel times.",
+    ]
+
+
+def test_verification_normalization_recognizes_synonyms_and_avoids_duplicates() -> None:
     synonyms = _valid_payload(
         verification_required=[
             "Review routing options.",
             "Confirm distance assumptions.",
             "Check accessible venue details.",
-            "Verify transit duration.",
+            "Verify transit time.",
         ]
     )
-    assert TravelPlanComposer(MockProvider(json.dumps(synonyms)), repair_attempts=0).compose_result(_request(), []).mode == "llm_structured"
+    result = TravelPlanComposer(MockProvider(json.dumps(synonyms)), repair_attempts=0).compose_result(_request(), [])
+    assert result.mode == "llm_structured"
+    assert result.verification_normalized is False
 
     missing_distance = _valid_payload(
         verification_required=[
@@ -723,20 +759,42 @@ def test_route_verification_synonyms_and_missing_concepts() -> None:
             "Verify expected travel times.",
         ]
     )
-    with pytest.raises(CompositionError) as exc:
-        TravelPlanComposer(MockProvider(json.dumps(missing_distance)), repair_attempts=0).compose_result(_request(), [])
-    assert "verification_required: missing semantic coverage for distance" in exc.value.validation_errors
+    result = TravelPlanComposer(MockProvider(json.dumps(missing_distance)), repair_attempts=0).compose_result(_request(), [])
+    assert result.plan.verification_required.count("Verify expected travel times.") == 1
+    assert result.plan.verification_required[-1] == "Verify distances between planned activities."
 
-    missing_time = _valid_payload(
-        verification_required=[
-            "Check public transport routes.",
-            "Assess distances between activities.",
-            "Confirm accessibility at venues.",
-        ]
+
+def test_transport_and_lodging_cleanup_is_conservative() -> None:
+    payload = _valid_payload(
+        itinerary=[
+            {
+                **_valid_payload()["itinerary"][0],
+                "activities": [
+                    {
+                        **_valid_payload()["itinerary"][0]["activities"][0],
+                        "transport_note": "Short walk from the museum. Accessible routes available. Easily accessible via metro.",
+                    }
+                ],
+            },
+            *_valid_payload()["itinerary"][1:],
+        ],
+        budget_breakdown=[
+            {"category": "lodging", "estimated_cost": 1000, "notes": "Assumed hotel stay for 5 nights."},
+            {"category": "food", "estimated_cost": 600, "notes": "Estimate."},
+            {"category": "local_transport", "estimated_cost": 300, "notes": "Estimate."},
+            {"category": "activities", "estimated_cost": 700, "notes": "Estimate."},
+        ],
     )
-    with pytest.raises(CompositionError) as exc:
-        TravelPlanComposer(MockProvider(json.dumps(missing_time)), repair_attempts=0).compose_result(_request(), [])
-    assert "verification_required: missing semantic coverage for travel times" in exc.value.validation_errors
+
+    result = TravelPlanComposer(MockProvider(json.dumps(payload)), repair_attempts=0).compose_result(_request(), [])
+    note = result.plan.itinerary[0].activities[0].transport_note
+
+    assert "Verify walking distance from the museum." in note
+    assert "Verify accessible routes." in note
+    assert "Verify the most suitable metro route." in note
+    assert result.plan.budget_breakdown[0].notes == (
+        "Estimated hotel stay; confirm the required number of nights from arrival and departure dates."
+    )
 
 
 def test_generic_run_supports_travel_demo() -> None:
@@ -851,7 +909,7 @@ def test_travel_plan_cli_writes_composer_debug_output(monkeypatch, tmp_path) -> 
                                     }
                                 ],
                             }
-                        ]),
+                        ], verification_required=["Availability"]),
                         raw_text=None,
                         mode="json_schema",
                         provider_name="mock",
@@ -885,8 +943,24 @@ def test_travel_plan_cli_writes_composer_debug_output(monkeypatch, tmp_path) -> 
     payload = json.loads(debug.read_text())
     assert payload["final_mode"] == "llm_structured"
     assert "budget_normalization" in payload
+    assert "verification_normalization" in payload
     assert payload["budget_normalization"]["provider_estimated_total"] == 2600
     assert payload["budget_normalization"]["computed_estimated_total"] == 2600.0
+    assert payload["verification_normalization"]["original_entries"] == ["Availability"]
+    assert payload["verification_normalization"]["missing_concepts"] == [
+        "route",
+        "distance",
+        "accessibility",
+        "travel_time",
+    ]
+    assert payload["verification_normalization"]["appended_entries"] == [
+        "Verify routes and transit options.",
+        "Verify distances between planned activities.",
+        "Confirm accessibility requirements and venue access.",
+        "Verify expected travel times.",
+    ]
+    assert payload["verification_normalization"]["changed"] is True
+    assert payload["verification_normalized"] is True
     assert payload["initial_validation"]["errors"] == []
     assert payload["repair_validation"]["errors"] == []
     assert "api_key" not in json.dumps(payload).lower()
@@ -903,6 +977,7 @@ def test_travel_plan_cli_reports_llm_composer_success(monkeypatch) -> None:
                 json.dumps(
                     _valid_payload(
                         days=1,
+                        verification_required=["Availability"],
                         itinerary=[
                             {
                                 "day": 1,
@@ -938,6 +1013,7 @@ def test_travel_plan_cli_reports_llm_composer_success(monkeypatch) -> None:
     assert "composer_mode=llm_structured" in result.stdout
     assert "composer_provider_mode=" in result.stdout
     assert "composer_budget_normalized=false" in result.stdout
+    assert "composer_verification_normalized=true" in result.stdout
     assert "composer_initial_validation_error_count=0" in result.stdout
     assert "composer_repair_validation_error_count=0" in result.stdout
 
@@ -1028,3 +1104,25 @@ def test_travel_plan_cli_policy_override() -> None:
 class _EmptyBoard:
     def get_all(self) -> list[object]:
         return []
+
+
+class _CountingStructuredProvider:
+    mode_name = "mock"
+
+    def __init__(self, payload: dict):
+        self.payload = payload
+        self.calls = 0
+
+    def generate(self, prompt: str) -> str:
+        self.calls += 1
+        return json.dumps(self.payload)
+
+    def generate_structured(self, prompt: str, schema: dict, schema_name: str) -> StructuredGenerationResult:
+        self.calls += 1
+        return StructuredGenerationResult(
+            parsed=self.payload,
+            raw_text=json.dumps(self.payload),
+            mode="json_schema",
+            provider_name="mock",
+            structured_output_used=True,
+        )
