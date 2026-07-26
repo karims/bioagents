@@ -8,7 +8,7 @@ class ItineraryPlannerAgent(Agent):
         super().__init__(
             name="itinerary_planner_agent",
             skills=["build_itinerary", "identify_booking_priorities"],
-            fallback_text="Group nearby activities on the same day to reduce backtracking and leave room for breaks.",
+            fallback_text="Group activities by general neighborhood or commonly understood proximity, subject to route verification, and leave room for breaks.",
             provider=provider,
             prompt_builder=build_itinerary_prompt,
         )

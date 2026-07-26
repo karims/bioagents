@@ -8,7 +8,8 @@ from bioagents.core.config import RuntimeConfig
 from bioagents.core.runtime import SwarmRuntime
 from bioagents.core.task import load_task
 from bioagents.llm.provider import get_provider_from_env
-from bioagents.workflows.travel.models import TravelRequest, normalize_csv
+from bioagents.workflows.travel.composer import CompositionError
+from bioagents.workflows.travel.models import TravelRequest, normalize_csv, travel_plan_to_dict
 from bioagents.workflows.travel.workflow import TravelPlannerWorkflow
 
 app = typer.Typer()
@@ -100,6 +101,20 @@ def travel_plan(
     max_steps: int = typer.Option(default=3, help="Number of swarm steps."),
     top_k: int = typer.Option(default=8, help="Number of ranked swarm insights to compose from."),
     similarity_threshold: float = typer.Option(default=0.85, help="Similarity threshold for clustering."),
+    allow_fallback: bool = typer.Option(
+        default=False,
+        help="Allow deterministic fallback if provider-backed composition fails.",
+    ),
+    composer_repair_attempts: int = typer.Option(
+        default=1,
+        min=0,
+        max=1,
+        help="Number of composer repair attempts. Supported values: 0 or 1.",
+    ),
+    composer_debug_output: Path | None = typer.Option(
+        default=None,
+        help="Write sanitized composer diagnostics to a JSON file.",
+    ),
     output: Path | None = typer.Option(default=None, help="Write final TravelPlan JSON to a file."),
 ) -> None:
     mode, provider = get_provider_from_env()
@@ -132,15 +147,21 @@ def travel_plan(
         departure_time=departure_time,
         notes=notes,
     )
-    plan = TravelPlannerWorkflow(
+    workflow = TravelPlannerWorkflow(
         request=request,
         provider=provider,
         policy=policy,
         max_steps=max_steps,
         top_k=top_k,
         similarity_threshold=similarity_threshold,
-    ).run(mode=mode, emit=typer.echo)
-    payload = json.dumps(asdict(plan), indent=2)
+        composer_repair_attempts=composer_repair_attempts,
+        composer_debug_output=composer_debug_output,
+    )
+    try:
+        plan = workflow.run(mode=mode, emit=typer.echo, allow_fallback=allow_fallback)
+    except CompositionError:
+        raise typer.Exit(code=1)
+    payload = json.dumps(travel_plan_to_dict(plan), indent=2)
     typer.echo(payload)
     if output is not None:
         output.parent.mkdir(parents=True, exist_ok=True)

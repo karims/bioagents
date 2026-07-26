@@ -1,11 +1,12 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable
 
 from bioagents.core.config import RuntimeConfig
 from bioagents.core.runtime import SwarmRuntime
 from bioagents.core.task import Task
 from bioagents.llm.provider import Provider
-from bioagents.workflows.travel.composer import TravelPlanComposer
+from bioagents.workflows.travel.composer import CompositionError, TravelPlanComposer
 from bioagents.workflows.travel.formatting import format_travel_request
 from bioagents.workflows.travel.models import TravelPlan, TravelRequest
 
@@ -23,8 +24,22 @@ class TravelPlannerWorkflow:
     max_steps: int = 3
     top_k: int | None = 8
     similarity_threshold: float = 0.85
+    composer_repair_attempts: int = 1
+    composer_debug_output: Path | None = None
+    composer_mode: str | None = None
+    composer_error: str | None = None
+    composer_validation_errors: list[str] = field(default_factory=list)
+    composer_repair_attempted: bool = False
+    composer_repair_succeeded: bool = False
+    composer_structured_output_used: bool = False
+    composer_provider_mode: str | None = None
 
-    def run(self, mode: str = "fallback", emit: Callable[[str], None] | None = None) -> TravelPlan:
+    def run(
+        self,
+        mode: str = "fallback",
+        emit: Callable[[str], None] | None = None,
+        allow_fallback: bool = False,
+    ) -> TravelPlan:
         task = self.to_task()
         runtime = SwarmRuntime.from_config(
             RuntimeConfig(
@@ -41,7 +56,67 @@ class TravelPlannerWorkflow:
             if emit is not None
             else runtime.run(task)
         )
-        return TravelPlanComposer(provider=self.provider).compose(self.request, hypotheses)
+        try:
+            result = TravelPlanComposer(
+                provider=self.provider,
+                repair_attempts=self.composer_repair_attempts,
+                debug_output=self.composer_debug_output,
+            ).compose_result(
+                self.request,
+                hypotheses,
+                allow_fallback=allow_fallback,
+            )
+        except CompositionError as exc:
+            self.composer_mode = "failed"
+            self.composer_error = exc.category
+            self.composer_validation_errors = exc.validation_errors
+            self.composer_repair_attempted = exc.repair_attempted
+            self.composer_repair_succeeded = exc.repair_succeeded
+            self.composer_structured_output_used = exc.structured_output_used
+            self.composer_provider_mode = exc.provider_mode
+            if emit is not None:
+                emit("composer_mode=failed")
+                emit(f"composer_error={exc.category}")
+                emit(f"composer_provider_mode={exc.provider_mode or 'unknown'}")
+                emit(
+                    "composer_initial_validation="
+                    f"{'failed' if exc.validation_errors else 'not_applicable'}"
+                )
+                emit(f"composer_validation_error_count={len(exc.validation_errors)}")
+                emit(f"composer_repair_attempted={str(exc.repair_attempted).lower()}")
+                emit("composer_repair_result=failed")
+                emit(
+                    f"composer_structured_output_used={str(exc.structured_output_used).lower()}"
+                )
+                for error in exc.validation_errors[:5]:
+                    emit(f"composer_validation_error={error}")
+            raise
+
+        self.composer_mode = result.mode
+        self.composer_error = result.error_category
+        self.composer_validation_errors = result.validation_errors
+        self.composer_repair_attempted = result.repair_attempted
+        self.composer_repair_succeeded = result.repair_succeeded
+        self.composer_structured_output_used = result.structured_output_used
+        self.composer_provider_mode = result.provider_mode
+        if emit is not None:
+            emit(f"composer_mode={result.mode}")
+            emit(f"composer_error={result.error_category or 'none'}")
+            emit(f"composer_provider_mode={result.provider_mode or 'unknown'}")
+            emit(
+                "composer_initial_validation="
+                f"{'passed' if result.mode == 'llm_structured' else 'failed' if result.repair_attempted or result.validation_errors else 'not_applicable'}"
+            )
+            emit(f"composer_validation_error_count={len(result.validation_errors)}")
+            emit(f"composer_repair_attempted={str(result.repair_attempted).lower()}")
+            emit(
+                "composer_repair_result="
+                f"{'succeeded' if result.repair_succeeded else 'not_attempted' if not result.repair_attempted else 'failed'}"
+            )
+            emit(f"composer_structured_output_used={str(result.structured_output_used).lower()}")
+            for error in result.validation_errors[:5]:
+                emit(f"composer_validation_error={error}")
+        return result.plan
 
     def to_task(self) -> Task:
         return Task(

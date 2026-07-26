@@ -2,34 +2,129 @@ import json
 from dataclasses import asdict
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
+import bioagents.cli.main as cli_main
 from bioagents.cli.main import app
+from bioagents.core.models import Hypothesis
 from bioagents.core.registry import get_agent, resolve_agents
 from bioagents.core.runtime import SwarmRuntime
-from bioagents.core.task import load_task
-from bioagents.llm.provider import MockProvider
+from bioagents.core.task import Task, load_task
+from bioagents.llm.provider import MockProvider, MockStructuredProvider, StructuredGenerationResult
+from bioagents.llm.travel_prompts import build_itinerary_prompt
 from bioagents.registry.agents import AGENT_REGISTRY
-from bioagents.workflows.travel.composer import TravelPlanComposer
+from bioagents.workflows.travel.composer import CompositionError, TravelPlanComposer
+from bioagents.workflows.travel.classification import classify_hypotheses, sanitize_hypothesis_text
 from bioagents.workflows.travel.models import TravelPlan, TravelRequest
+from bioagents.workflows.travel.models import build_travel_plan_json_schema
+from bioagents.workflows.travel.models import preflight_json_schema
 from bioagents.workflows.travel.workflow import TravelPlannerWorkflow
 
 
-def _request() -> TravelRequest:
-    return TravelRequest(
-        destination="Paris, France",
-        origin="Toronto, Canada",
-        days=3,
-        budget=3000,
-        travelers=2,
-        adults=2,
-        interests=["art", "wine"],
-        food_preferences=["bakeries"],
-        dietary_restrictions=["no pork"],
-        local_transport="public_transit",
-        airport_transfer="taxi",
-        must_see=["Louvre Museum"],
-    )
+def _request(**overrides) -> TravelRequest:
+    values = {
+        "destination": "Paris, France",
+        "origin": "Toronto, Canada",
+        "days": 3,
+        "budget": 3000,
+        "travelers": 2,
+        "adults": 2,
+        "interests": ["art", "wine"],
+        "food_preferences": ["bakeries"],
+        "dietary_restrictions": ["no pork"],
+        "local_transport": "public_transit",
+        "airport_transfer": "taxi",
+        "must_see": ["Louvre Museum"],
+    }
+    values.update(overrides)
+    return TravelRequest(**values)
+
+
+def _valid_payload(**overrides) -> dict:
+    payload = {
+        "schema_version": "1.0",
+        "destination": "Paris, France",
+        "days": 3,
+        "travelers": 2,
+        "currency": "USD",
+        "requested_budget": 3000,
+        "estimated_total": 2600,
+        "unallocated_budget": 400,
+        "summary": "A compact estimate-based plan.",
+        "assumptions": ["Costs are estimates represented in numeric fields."],
+        "itinerary": [
+            {
+                "day": 1,
+                "theme": "Art orientation",
+                "activities": [
+                    {
+                        "time_of_day": "morning",
+                        "activity_type": "museum",
+                        "title": "Museum district visit",
+                        "description": "Visit an art area after verifying tickets.",
+                        "estimated_cost": 100,
+                        "location_or_area": "central Paris",
+                        "transport_note": "Verify routes, distances, and travel times.",
+                        "reservation_note": "Verify availability.",
+                        "source_insight_ids": [],
+                    }
+                ],
+            },
+            {
+                "day": 2,
+                "theme": "Architecture and food",
+                "activities": [
+                    {
+                        "time_of_day": "afternoon",
+                        "activity_type": "architecture",
+                        "title": "Architecture walk",
+                        "description": "Explore architecture after checking accessibility and timing.",
+                        "estimated_cost": 50,
+                        "location_or_area": "Paris",
+                        "transport_note": "Verify routes, distances, accessibility, and travel times.",
+                        "reservation_note": "Verify availability.",
+                        "source_insight_ids": [],
+                    }
+                ],
+            },
+            {
+                "day": 3,
+                "theme": "Food and flexible time",
+                "activities": [
+                    {
+                        "time_of_day": "evening",
+                        "activity_type": "food",
+                        "title": "Dining area exploration",
+                        "description": "Choose a dining area after checking dietary fit.",
+                        "estimated_cost": 100,
+                        "location_or_area": "Paris",
+                        "transport_note": "Verify routes, distances, accessibility, and travel times.",
+                        "reservation_note": "Verify availability.",
+                        "source_insight_ids": [],
+                    }
+                ],
+            },
+        ],
+        "budget_breakdown": [
+            {"category": "lodging", "estimated_cost": 1000, "notes": "Estimate."},
+            {"category": "food", "estimated_cost": 600, "notes": "Estimate."},
+            {"category": "local_transport", "estimated_cost": 300, "notes": "Estimate."},
+            {"category": "activities", "estimated_cost": 700, "notes": "Estimate."},
+        ],
+        "local_transport_plan": ["Use public transit after route verification."],
+        "food_recommendations": ["Verify dietary fit."],
+        "booking_priorities": ["Verify tickets and restaurants."],
+        "cautions": ["No bookings are made."],
+        "verification_required": [
+            "Prices",
+            "Availability",
+            "Routes, distances, accessibility, and travel times",
+        ],
+        "swarm_insights": ["Group activities approximately."],
+    }
+    payload.update(overrides)
+    return payload
 
 
 def _clean_provider_env() -> dict[str, str]:
@@ -83,73 +178,392 @@ def test_travel_agents_fallback_output_is_structured() -> None:
 
 
 def test_travel_workflow_runs_without_provider() -> None:
-    plan = TravelPlannerWorkflow(_request(), provider=None, max_steps=2, top_k=4).run()
+    workflow = TravelPlannerWorkflow(_request(), provider=None, max_steps=2, top_k=4)
+
+    plan = workflow.run()
 
     assert isinstance(plan, TravelPlan)
+    assert workflow.composer_mode == "deterministic_fallback"
+    assert workflow.composer_error == "provider_unavailable"
     assert len(plan.itinerary) == 3
     assert plan.swarm_insights
     json.dumps(asdict(plan))
 
 
-def test_travel_workflow_runs_with_fake_provider() -> None:
-    plan = TravelPlannerWorkflow(
+def test_successful_fake_provider_reports_llm_composer_mode() -> None:
+    workflow = TravelPlannerWorkflow(
         _request(),
-        provider=MockProvider("Use one compact neighborhood cluster per day."),
+        provider=MockProvider(json.dumps(_valid_payload())),
         max_steps=1,
         top_k=3,
-    ).run(mode="mock")
+    )
 
+    plan = workflow.run(mode="mock")
+
+    assert workflow.composer_mode == "llm_structured"
+    assert workflow.composer_error is None
+    assert plan.summary == "A compact estimate-based plan."
+
+
+def test_invalid_provider_json_fails_by_default() -> None:
+    workflow = TravelPlannerWorkflow(
+        _request(),
+        provider=MockProvider("not json"),
+        max_steps=1,
+    )
+
+    with pytest.raises(CompositionError, match="invalid_json"):
+        workflow.run(mode="mock")
+    assert workflow.composer_error == "invalid_json"
+
+
+def test_invalid_provider_json_uses_fallback_when_allowed() -> None:
+    workflow = TravelPlannerWorkflow(
+        _request(),
+        provider=MockProvider("not json"),
+        max_steps=1,
+    )
+
+    plan = workflow.run(mode="mock", allow_fallback=True)
+
+    assert workflow.composer_mode == "deterministic_fallback"
+    assert workflow.composer_error == "invalid_json"
     assert len(plan.itinerary) == 3
-    assert plan.swarm_insights
 
 
-def test_composer_parses_valid_fake_json() -> None:
-    payload = {
-        "destination": "Paris, France",
-        "days": 1,
-        "travelers": 2,
-        "currency": "USD",
-        "summary": "A compact verified-later plan.",
-        "assumptions": ["Costs are estimates."],
-        "itinerary": [
+def test_composer_parses_plain_and_fenced_json() -> None:
+    composer = TravelPlanComposer(MockProvider(json.dumps(_valid_payload())))
+
+    plain = composer.compose_result(_request(), [])
+    fenced = TravelPlanComposer(MockProvider(f"```json\n{json.dumps(_valid_payload())}\n```")).compose_result(
+        _request(),
+        [],
+    )
+
+    assert plain.mode == "llm_structured"
+    assert fenced.mode == "llm_structured"
+
+
+def test_travel_plan_json_schema_is_strict() -> None:
+    schema = build_travel_plan_json_schema(_request())
+    activity_schema = schema["properties"]["itinerary"]["items"]["properties"]["activities"]["items"]
+
+    assert schema["additionalProperties"] is False
+    assert activity_schema["additionalProperties"] is False
+    assert set(schema["required"]) == set(schema["properties"])
+    assert schema["properties"]["schema_version"] == {"type": "string", "const": "1.0"}
+    assert schema["properties"]["currency"]["const"] == "USD"
+    assert schema["properties"]["currency"]["type"] == "string"
+    assert schema["properties"]["days"]["const"] == 3
+    assert schema["properties"]["days"]["type"] == "integer"
+    assert schema["properties"]["itinerary"]["minItems"] == 3
+    assert schema["properties"]["itinerary"]["maxItems"] == 3
+    assert "museum" in activity_schema["properties"]["activity_type"]["enum"]
+    assert activity_schema["properties"]["estimated_cost"]["anyOf"] == [
+        {"type": "number", "minimum": 0},
+        {"type": "null"},
+    ]
+    assert not preflight_json_schema(schema)
+
+
+def test_schema_preflight_rejects_openai_incompatible_shapes() -> None:
+    schema = build_travel_plan_json_schema(_request())
+    schema["properties"]["summary"] = {"type": ["string", "null"]}
+
+    assert any("list-style nullable type" in issue for issue in preflight_json_schema(schema))
+
+    schema = build_travel_plan_json_schema(_request())
+    schema["required"].remove("summary")
+
+    assert any("required is missing properties" in issue for issue in preflight_json_schema(schema))
+
+
+def test_fake_native_structured_provider_succeeds_without_text_parsing() -> None:
+    provider = MockStructuredProvider(
+        [
+            StructuredGenerationResult(
+                parsed=_valid_payload(),
+                raw_text=None,
+                mode="json_schema",
+                provider_name="mock",
+                structured_output_used=True,
+            )
+        ]
+    )
+
+    result = TravelPlanComposer(provider).compose_result(_request(), [])
+
+    assert result.mode == "llm_structured"
+    assert result.structured_output_used is True
+
+
+def test_provider_refusal_and_empty_response_are_categorized() -> None:
+    refusal = MockStructuredProvider(
+        [
+            StructuredGenerationResult(
+                parsed=None,
+                raw_text="refused",
+                mode="refusal",
+                provider_name="mock",
+                structured_output_used=True,
+            )
+        ]
+    )
+    empty = MockStructuredProvider(
+        [
+            StructuredGenerationResult(
+                parsed=None,
+                raw_text="",
+                mode="json_schema",
+                provider_name="mock",
+                structured_output_used=True,
+            )
+        ]
+    )
+
+    with pytest.raises(CompositionError, match="provider_refusal"):
+        TravelPlanComposer(refusal).compose_result(_request(), [])
+    with pytest.raises(CompositionError, match="empty_response"):
+        TravelPlanComposer(empty).compose_result(_request(), [])
+
+
+def test_invalid_first_output_valid_repair_returns_llm_repaired() -> None:
+    invalid = _valid_payload(summary="This is the optimal route.")
+    provider = MockStructuredProvider(
+        [
+            StructuredGenerationResult(invalid, json.dumps(invalid), "json_schema", "mock", True),
+            StructuredGenerationResult(_valid_payload(), json.dumps(_valid_payload()), "json_schema", "mock", True),
+        ]
+    )
+
+    result = TravelPlanComposer(provider, repair_attempts=1).compose_result(_request(), [])
+
+    assert result.mode == "llm_repaired"
+    assert result.repair_attempted is True
+    assert result.repair_succeeded is True
+    assert result.validation_errors
+
+
+def test_invalid_first_and_invalid_repair_fail_once() -> None:
+    invalid = _valid_payload(summary="This is the optimal route.")
+    provider = MockStructuredProvider(
+        [
+            StructuredGenerationResult(invalid, json.dumps(invalid), "json_schema", "mock", True),
+            StructuredGenerationResult(invalid, json.dumps(invalid), "json_schema", "mock", True),
+        ]
+    )
+
+    with pytest.raises(CompositionError) as exc:
+        TravelPlanComposer(provider, repair_attempts=1).compose_result(_request(), [])
+
+    assert exc.value.category == "repair_failed"
+    assert exc.value.repair_attempted is True
+
+
+def test_repair_attempts_zero_disables_repair() -> None:
+    invalid = _valid_payload(summary="This is the optimal route.")
+    provider = MockStructuredProvider(
+        [
+            StructuredGenerationResult(invalid, json.dumps(invalid), "json_schema", "mock", True),
+            StructuredGenerationResult(_valid_payload(), json.dumps(_valid_payload()), "json_schema", "mock", True),
+        ]
+    )
+
+    with pytest.raises(CompositionError) as exc:
+        TravelPlanComposer(provider, repair_attempts=0).compose_result(_request(), [])
+
+    assert exc.value.repair_attempted is False
+
+
+def test_debug_output_is_written_only_when_requested(tmp_path) -> None:
+    debug = tmp_path / "debug" / "composer.json"
+    provider = MockStructuredProvider(
+        [
+            StructuredGenerationResult(
+                parsed=_valid_payload(),
+                raw_text=json.dumps(_valid_payload()),
+                mode="json_schema",
+                provider_name="mock",
+                structured_output_used=True,
+            )
+        ]
+    )
+
+    TravelPlanComposer(provider).compose_result(_request(), [])
+    assert not debug.exists()
+
+    TravelPlanComposer(provider, debug_output=debug).compose_result(_request(), [])
+    payload = json.loads(debug.read_text())
+    assert payload["final_mode"] == "llm_structured"
+    assert payload["provider_mode"] in {None, "json_schema"}
+    assert "api_key" not in json.dumps(payload).lower()
+
+
+def test_invalid_schema_fails_preflight_before_provider_call(monkeypatch) -> None:
+    invalid_schema = build_travel_plan_json_schema(_request())
+    invalid_schema["properties"]["summary"] = {"type": ["string", "null"]}
+
+    class _Provider:
+        mode_name = "mock"
+
+        def generate(self, prompt: str) -> str:
+            raise AssertionError("provider should not be called")
+
+        def generate_structured(self, prompt: str, schema: dict, schema_name: str):
+            raise AssertionError("provider should not be called")
+
+    monkeypatch.setattr(
+        "bioagents.workflows.travel.composer.build_travel_plan_json_schema",
+        lambda request: invalid_schema,
+    )
+
+    with pytest.raises(CompositionError) as exc:
+        TravelPlanComposer(_Provider()).compose_result(_request(), [])
+
+    assert exc.value.category == "invalid_schema"
+
+
+def test_composer_fails_malformed_or_missing_structure() -> None:
+    with pytest.raises(CompositionError, match="invalid_json"):
+        TravelPlanComposer(MockProvider("{bad json"), repair_attempts=0).compose_result(_request(), [])
+
+    with pytest.raises(CompositionError, match="schema_validation_failed"):
+        TravelPlanComposer(
+            MockProvider(json.dumps({"destination": "Paris"})),
+            repair_attempts=0,
+        ).compose_result(_request(), [])
+
+    bad_activity = _valid_payload(
+        itinerary=[{"day": 1, "theme": "Bad", "activities": [{"title": "Missing fields"}]}]
+    )
+    with pytest.raises(CompositionError, match="schema_validation_failed"):
+        TravelPlanComposer(
+            MockProvider(json.dumps(bad_activity)),
+            repair_attempts=0,
+        ).compose_result(_request(), [])
+
+
+def test_currency_validation_rejects_foreign_currency_markers() -> None:
+    payload = _valid_payload(summary="A plan with €50 museum estimate.")
+
+    with pytest.raises(CompositionError, match="currency_validation_failed"):
+        TravelPlanComposer(MockProvider(json.dumps(payload)), repair_attempts=0).compose_result(_request(), [])
+
+    ok = TravelPlanComposer(MockProvider(json.dumps(_valid_payload(summary="A plan with estimates."))))
+    assert ok.compose_result(_request(), []).mode == "llm_structured"
+
+
+def test_budget_validation_rules() -> None:
+    over_budget = _valid_payload(estimated_total=3100)
+    with pytest.raises(CompositionError, match="budget_validation_failed"):
+        TravelPlanComposer(MockProvider(json.dumps(over_budget)), repair_attempts=0).compose_result(_request(), [])
+
+    mismatched = _valid_payload(estimated_total=2500)
+    with pytest.raises(CompositionError, match="budget_validation_failed"):
+        TravelPlanComposer(MockProvider(json.dumps(mismatched)), repair_attempts=0).compose_result(_request(), [])
+
+    negative = _valid_payload(
+        budget_breakdown=[
+            {"category": "food", "estimated_cost": -1, "notes": "Bad."},
+            {"category": "activities", "estimated_cost": 2601, "notes": "Bad."},
+        ],
+    )
+    with pytest.raises(CompositionError, match="budget_validation_failed"):
+        TravelPlanComposer(MockProvider(json.dumps(negative)), repair_attempts=0).compose_result(_request(), [])
+
+
+def test_budget_inclusion_flags_are_respected() -> None:
+    flight_payload = _valid_payload(
+        budget_breakdown=[
+            {"category": "flights", "estimated_cost": 500, "notes": "Estimate."},
+            {"category": "food", "estimated_cost": 500, "notes": "Estimate."},
+            {"category": "activities", "estimated_cost": 1600, "notes": "Estimate."},
+        ]
+    )
+    with pytest.raises(CompositionError, match="budget_validation_failed"):
+        TravelPlanComposer(MockProvider(json.dumps(flight_payload)), repair_attempts=0).compose_result(_request(), [])
+
+    lodging_payload = _valid_payload(
+        budget_breakdown=[
+            {"category": "lodging", "estimated_cost": 1000, "notes": "Estimate."},
+            {"category": "activities", "estimated_cost": 1600, "notes": "Estimate."},
+        ]
+    )
+    no_lodging_request = _request(include_lodging_in_budget=False)
+    with pytest.raises(CompositionError, match="budget_validation_failed"):
+        TravelPlanComposer(MockProvider(json.dumps(lodging_payload)), repair_attempts=0).compose_result(no_lodging_request, [])
+
+
+def test_deterministic_fallback_classifies_insights_and_balances_budget() -> None:
+    hypotheses = [
+        Hypothesis(text="Visit an art district.", source="destination_researcher_agent"),
+        Hypothesis(text="Reserve 30 percent for meals.", source="budget_optimizer_agent"),
+        Hypothesis(text="Use transit after checking schedules.", source="transport_planner_agent"),
+        Hypothesis(text="Try bakeries near activities.", source="food_experience_agent"),
+        Hypothesis(text="Avoid overcrowded days.", source="feasibility_evaluator_agent"),
+    ]
+
+    plan = TravelPlanComposer().compose_result(_request(), hypotheses).plan
+    activity_text = " ".join(activity.description for day in plan.itinerary for activity in day.activities)
+
+    assert "Reserve 30 percent for meals." not in activity_text
+    assert "Use transit after checking schedules." in plan.local_transport_plan
+    assert "Try bakeries near activities." in plan.food_recommendations
+    assert "Avoid overcrowded days." in plan.cautions
+    assert round(sum(item.estimated_cost for item in plan.budget_breakdown), 2) == plan.estimated_total
+    assert round(plan.estimated_total + plan.unallocated_budget, 2) == 3000
+
+
+def test_deterministic_fallback_does_not_repeat_generic_days() -> None:
+    plan = TravelPlanComposer().compose_result(_request(days=4, budget=4000), []).plan
+    descriptions = [activity.description for day in plan.itinerary for activity in day.activities]
+
+    assert len(descriptions) == len(set(descriptions))
+
+
+def test_semantic_validation_rejects_placeholders_and_route_claims() -> None:
+    placeholder = _valid_payload(
+        itinerary=[
             {
                 "day": 1,
-                "theme": "Art and food",
+                "theme": "Bad placeholder",
                 "activities": [
                     {
                         "time_of_day": "morning",
-                        "title": "Museum area",
-                        "description": "Visit a major art area after verifying tickets.",
-                        "estimated_cost": 50,
-                        "location_or_area": "central Paris",
-                        "transport_note": "Verify transit.",
-                        "reservation_note": "Verify availability.",
+                        "title": "Morning plan",
+                        "description": "Placeholder.",
+                        "estimated_cost": 100,
+                        "location_or_area": "Paris",
+                        "transport_note": "Verify.",
+                        "reservation_note": "Verify.",
                     }
                 ],
-            }
+            },
+            {"day": 2, "theme": "Day", "activities": []},
+            {"day": 3, "theme": "Day", "activities": []},
         ],
-        "budget_breakdown": [{"category": "activities", "estimated_cost": 50, "notes": "Estimate."}],
-        "estimated_total": 50,
-        "local_transport_plan": ["Verify transit routes."],
-        "food_recommendations": ["Verify dietary fit."],
-        "booking_priorities": ["Book major attractions after checking availability."],
-        "cautions": ["No bookings are made."],
-        "verification_required": ["Prices", "Availability"],
-        "swarm_insights": ["Cluster activities."],
-    }
+    )
+    with pytest.raises(CompositionError, match="schema_validation_failed"):
+        TravelPlanComposer(MockProvider(json.dumps(placeholder)), repair_attempts=0).compose_result(_request(), [])
 
-    plan = TravelPlanComposer(MockProvider(json.dumps(payload))).compose(_request(), [])
-
-    assert plan.summary == "A compact verified-later plan."
-    assert len(plan.itinerary) == 1
+    route_claim = _valid_payload(summary="This is the optimal route.")
+    with pytest.raises(CompositionError, match="semantic_validation_failed"):
+        TravelPlanComposer(MockProvider(json.dumps(route_claim)), repair_attempts=0).compose_result(_request(), [])
 
 
-def test_composer_falls_back_on_malformed_provider_json() -> None:
-    plan = TravelPlanComposer(MockProvider("not json")).compose(_request(), [])
+def test_route_claims_are_absent_from_prompts_and_fallback_output() -> None:
+    prompt = build_itinerary_prompt(Task(task_type="travel_planning", data="x"), _EmptyBoard(), [], [])
+    composer_prompt = TravelPlanComposer()._prompt(
+        _request(),
+        [],
+        build_travel_plan_json_schema(_request()),
+    )
+    plan = TravelPlanComposer().compose_result(_request(), []).plan
+    text = json.dumps(asdict(plan)).lower() + prompt.lower() + composer_prompt.lower()
 
-    assert len(plan.itinerary) == 3
-    assert "Live opening hours, availability, transit details, and reservations must be verified." in plan.assumptions
-    assert "This plan does not make bookings or verify real-time availability." in plan.cautions
+    for phrase in ["minimizes travel", "optimal route", "shortest route", "most efficient route"]:
+        assert phrase not in text
+    assert "Routes, distances, accessibility, and travel times" in plan.verification_required
 
 
 def test_generic_run_supports_travel_demo() -> None:
@@ -160,7 +574,7 @@ def test_generic_run_supports_travel_demo() -> None:
     assert hypotheses
 
 
-def test_travel_plan_cli_outputs_json() -> None:
+def test_travel_plan_cli_outputs_json_and_fallback_telemetry() -> None:
     runner = CliRunner()
 
     result = runner.invoke(
@@ -187,9 +601,195 @@ def test_travel_plan_cli_outputs_json() -> None:
 
     assert result.exit_code == 0
     assert "policy=bee" in result.stdout
+    assert "composer_mode=deterministic_fallback" in result.stdout
+    assert "composer_error=provider_unavailable" in result.stdout
     payload = json.loads(result.stdout[result.stdout.find("{\n") :])
-    assert payload["destination"] == "Paris, France"
+    assert payload["currency"] == "USD"
     assert len(payload["itinerary"]) == 2
+
+
+def test_travel_plan_cli_fails_on_configured_provider_composer_failure(monkeypatch) -> None:
+    runner = CliRunner()
+    monkeypatch.setattr(cli_main, "get_provider_from_env", lambda: ("mock", MockProvider("not json")))
+
+    result = runner.invoke(
+        app,
+        ["travel-plan", "--destination", "Paris, France", "--days", "1", "--budget", "1200", "--max-steps", "1"],
+        env=_clean_provider_env(),
+    )
+
+    assert result.exit_code == 1
+    assert "composer_error=invalid_json" in result.stdout
+    assert "{\n" not in result.stdout
+
+
+def test_travel_plan_cli_allows_fallback_on_configured_provider_failure(monkeypatch) -> None:
+    runner = CliRunner()
+    monkeypatch.setattr(cli_main, "get_provider_from_env", lambda: ("mock", MockProvider("not json")))
+
+    result = runner.invoke(
+        app,
+        [
+            "travel-plan",
+            "--destination",
+            "Paris, France",
+            "--days",
+            "1",
+            "--budget",
+            "1200",
+            "--allow-fallback",
+            "--max-steps",
+            "1",
+        ],
+        env=_clean_provider_env(),
+    )
+
+    assert result.exit_code == 0
+    assert "composer_mode=deterministic_fallback" in result.stdout
+    assert "composer_error=invalid_json" in result.stdout
+
+
+def test_travel_plan_cli_writes_composer_debug_output(monkeypatch, tmp_path) -> None:
+    runner = CliRunner()
+    debug = tmp_path / "debug" / "composer.json"
+    monkeypatch.setattr(
+        cli_main,
+        "get_provider_from_env",
+        lambda: (
+            "mock",
+            MockStructuredProvider(
+                [
+                    StructuredGenerationResult(
+                        parsed=_valid_payload(days=1, itinerary=[
+                            {
+                                "day": 1,
+                                "theme": "Art",
+                                "activities": [
+                                    {
+                                        "time_of_day": "morning",
+                                        "activity_type": "museum",
+                                        "title": "Museum district visit",
+                                        "description": "Visit an art area after verifying tickets.",
+                                        "estimated_cost": 100,
+                                        "location_or_area": "central Paris",
+                                        "transport_note": "Verify routes, distances, accessibility, and travel times.",
+                                        "reservation_note": "Verify availability.",
+                                        "source_insight_ids": [],
+                                    }
+                                ],
+                            }
+                        ]),
+                        raw_text=None,
+                        mode="json_schema",
+                        provider_name="mock",
+                        structured_output_used=True,
+                    )
+                ]
+            ),
+        ),
+    )
+
+    result = runner.invoke(
+        app,
+        [
+            "travel-plan",
+            "--destination",
+            "Paris, France",
+            "--days",
+            "1",
+            "--budget",
+            "3000",
+            "--travelers",
+            "2",
+            "--composer-debug-output",
+            str(debug),
+        ],
+        env=_clean_provider_env(),
+    )
+
+    assert result.exit_code == 0
+    assert debug.exists()
+    payload = json.loads(debug.read_text())
+    assert payload["final_mode"] == "llm_structured"
+    assert "api_key" not in json.dumps(payload).lower()
+
+
+def test_travel_plan_cli_reports_llm_composer_success(monkeypatch) -> None:
+    runner = CliRunner()
+    monkeypatch.setattr(
+        cli_main,
+        "get_provider_from_env",
+        lambda: (
+            "mock",
+            MockProvider(
+                json.dumps(
+                    _valid_payload(
+                        days=1,
+                        itinerary=[
+                            {
+                                "day": 1,
+                                "theme": "Art",
+                                "activities": [
+                                    {
+                                        "time_of_day": "morning",
+                                        "activity_type": "museum",
+                                        "title": "Museum district visit",
+                                        "description": "Visit an art area after verifying tickets.",
+                                        "estimated_cost": 100,
+                                        "location_or_area": "central Paris",
+                                        "transport_note": "Verify routes, distances, accessibility, and travel times.",
+                                        "reservation_note": "Verify availability.",
+                                        "source_insight_ids": [],
+                                    }
+                                ],
+                            }
+                        ],
+                    )
+                )
+            ),
+        ),
+    )
+
+    result = runner.invoke(
+        app,
+        ["travel-plan", "--destination", "Paris, France", "--days", "1", "--budget", "3000", "--travelers", "2"],
+        env=_clean_provider_env(),
+    )
+
+    assert result.exit_code == 0
+    assert "composer_mode=llm_structured" in result.stdout
+    assert "composer_provider_mode=" in result.stdout
+
+
+def test_hypothesis_sanitization_preserves_original_and_cleans_prices() -> None:
+    hypotheses = [
+        Hypothesis(
+            text="Musée de l’Orangerie entry fee is approximately €12 per person.",
+            source="budget_optimizer_agent",
+        ),
+        Hypothesis(
+            text="Les Deux Magots average meal costs around 30-40 EUR for lunch.",
+            source="food_experience_agent",
+        ),
+    ]
+
+    classified = classify_hypotheses(hypotheses, "USD")
+
+    assert classified[0].original_text == "Musée de l’Orangerie entry fee is approximately €12 per person."
+    assert classified[0].composition_text == "Admission price should be estimated separately in the requested currency."
+    assert classified[1].original_text.startswith("Les Deux Magots")
+    assert classified[1].composition_text == "Meal pricing should be estimated separately in the requested currency."
+    assert "price requires re-estimation" not in json.dumps([asdict(item) for item in classified])
+
+
+def test_sanitization_keeps_proper_nouns_and_replaces_route_claims() -> None:
+    text = "Château de Versailles is the optimal route after Palais Garnier."
+
+    sanitized = sanitize_hypothesis_text(text, "USD")
+
+    assert "Château de Versailles" in sanitized
+    assert "Palais Garnier" in sanitized
+    assert "optimal route" not in sanitized.lower()
 
 
 def test_travel_plan_cli_writes_output_file(tmp_path) -> None:

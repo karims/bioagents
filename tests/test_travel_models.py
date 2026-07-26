@@ -15,6 +15,7 @@ def test_travel_request_validates_required_values() -> None:
 
     assert request.destination == "Paris, France"
     assert request.interests == ["art", "wine"]
+    assert request.currency == "USD"
 
 
 def test_normalize_csv_cleans_values() -> None:
@@ -37,3 +38,17 @@ def test_travel_request_rejects_invalid_transport_values() -> None:
 
     with pytest.raises(ValueError, match="airport_transfer"):
         TravelRequest(destination="Paris", days=3, budget=1000, airport_transfer="teleport")
+
+
+def test_travel_request_normalizes_lowercase_currency() -> None:
+    request = TravelRequest(destination="Paris", days=3, budget=1000, currency="usd")
+
+    assert request.currency == "USD"
+
+
+def test_travel_request_rejects_invalid_or_multiple_currency() -> None:
+    with pytest.raises(ValueError, match="currency"):
+        TravelRequest(destination="Paris", days=3, budget=1000, currency="US")
+
+    with pytest.raises(ValueError, match="currency"):
+        TravelRequest(destination="Paris", days=3, budget=1000, currency="USD,EUR")

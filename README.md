@@ -133,9 +133,11 @@ bioagents run demos/sample_task.json --policy bee --top-k 3
 
 # 🧳 Travel Planner
 
-Travel planning is a domain workflow built on the same generic BioAgents runtime. Specialized travel agents contribute destination, itinerary, budget, transportation, food, and feasibility perspectives; the `bee` policy explores options early and refines them later.
+Travel planning is a domain workflow built on the same generic BioAgents runtime. Specialized travel agents produce ranked planning insights across destination, itinerary, budget, transportation, food, and feasibility perspectives; the `bee` policy explores options early and refines them later.
 
-The final composer turns ranked swarm insights into a structured itinerary. Prices, schedules, venue availability, and transport details are estimates that must be verified. This version does not make bookings.
+An LLM composer normally synthesizes those ranked insights into a schema-validated itinerary. If the first structured result fails validation, BioAgents can make one repair attempt with `--composer-repair-attempts 1`. If a provider is configured and composition still fails, the command stops by default instead of silently returning a fallback plan. Use `--allow-fallback` to enable the documented deterministic fallback.
+
+One requested currency governs all numeric cost fields, and monetary amounts are not embedded in prose. Prices are model estimates, not live quotes. Route groupings are approximate and require verification for routes, distances, accessibility, and travel times. This version does not make bookings.
 
 ```bash
 bioagents travel-plan \
@@ -149,7 +151,19 @@ bioagents travel-plan \
   --local-transport public_transit \
   --airport-transfer taxi \
   --policy bee \
-  --top-k 8
+  --top-k 8 \
+  --composer-repair-attempts 1 \
+  --composer-debug-output .bioagents/debug/paris-composer.json
+```
+
+Fallback mode:
+
+```bash
+bioagents travel-plan \
+  --destination "Paris, France" \
+  --days 5 \
+  --budget 5000 \
+  --allow-fallback
 ```
 
 You can also run the generic hypothesis workflow:

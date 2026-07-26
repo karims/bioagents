@@ -13,7 +13,7 @@ class FeasibilityEvaluatorAgent(Agent):
         super().__init__(
             name="feasibility_evaluator_agent",
             skills=["check_feasibility", "check_constraints", "identify_tradeoffs"],
-            fallback_text="Keep the plan feasible by challenging overcrowded, expensive, or constraint-breaking ideas.",
+            fallback_text="Challenge one overcrowded, expensive, mixed-currency, unsupported-routing, or constraint-breaking idea.",
             provider=provider,
             prompt_builder=build_feasibility_prompt,
         )

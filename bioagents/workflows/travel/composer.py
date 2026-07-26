@@ -1,8 +1,21 @@
 import json
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
+from decimal import Decimal, ROUND_HALF_UP
+from pathlib import Path
+from typing import Any
 
 from bioagents.core.models import Hypothesis
-from bioagents.llm.provider import Provider
+from bioagents.llm.provider import (
+    Provider,
+    ProviderStructuredOutputError,
+    StructuredGenerationResult,
+)
+from bioagents.workflows.travel.classification import (
+    ClassifiedHypothesis,
+    classify_hypotheses,
+    grouped_hypotheses,
+    sanitize_hypothesis_text,
+)
 from bioagents.workflows.travel.formatting import format_travel_request
 from bioagents.workflows.travel.models import (
     BudgetItem,
@@ -10,80 +23,478 @@ from bioagents.workflows.travel.models import (
     TravelDay,
     TravelPlan,
     TravelRequest,
+    build_travel_plan_json_schema,
+    preflight_json_schema,
     travel_plan_from_dict,
+    travel_plan_to_dict,
+)
+from bioagents.workflows.travel.validator import (
+    ValidationIssue,
+    dominant_category,
+    validate_travel_plan,
 )
 
 
+DEFAULT_FALLBACK_WEIGHTS = {
+    "lodging": Decimal("0.35"),
+    "food": Decimal("0.20"),
+    "local_transport": Decimal("0.10"),
+    "activities": Decimal("0.20"),
+    "contingency": Decimal("0.10"),
+    "unallocated": Decimal("0.05"),
+}
+BOTH_LODGING_AND_FLIGHTS_WEIGHTS = {
+    "flights": Decimal("0.25"),
+    "lodging": Decimal("0.30"),
+    "food": Decimal("0.15"),
+    "local_transport": Decimal("0.08"),
+    "activities": Decimal("0.12"),
+    "contingency": Decimal("0.05"),
+    "unallocated": Decimal("0.05"),
+}
+FLIGHT_WEIGHT_WHEN_ADDED = Decimal("0.30")
+
+
+@dataclass
+class TravelCompositionResult:
+    plan: TravelPlan | None
+    mode: str
+    error_category: str | None = None
+    validation_errors: list[str] = None
+    repair_attempted: bool = False
+    repair_succeeded: bool = False
+    structured_output_used: bool = False
+    provider_mode: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.validation_errors is None:
+            self.validation_errors = []
+
+
+class CompositionError(Exception):
+    def __init__(
+        self,
+        category: str,
+        validation_errors: list[str] | None = None,
+        repair_attempted: bool = False,
+        repair_succeeded: bool = False,
+        structured_output_used: bool = False,
+        provider_mode: str | None = None,
+    ):
+        super().__init__(category)
+        self.category = category
+        self.validation_errors = validation_errors or []
+        self.repair_attempted = repair_attempted
+        self.repair_succeeded = repair_succeeded
+        self.structured_output_used = structured_output_used
+        self.provider_mode = provider_mode
+
+
 class TravelPlanComposer:
-    def __init__(self, provider: Provider | None = None):
+    def __init__(
+        self,
+        provider: Provider | None = None,
+        repair_attempts: int = 1,
+        debug_output: Path | None = None,
+    ):
+        if repair_attempts not in {0, 1}:
+            raise ValueError("repair_attempts must be 0 or 1")
         self.provider = provider
+        self.repair_attempts = repair_attempts
+        self.debug_output = debug_output
+        self.debug_data: dict[str, Any] = {}
 
     def compose(self, request: TravelRequest, hypotheses: list[Hypothesis]) -> TravelPlan:
-        if self.provider is not None:
-            try:
-                return travel_plan_from_dict(json.loads(self.provider.generate(self._prompt(request, hypotheses))))
-            except Exception:
-                pass
-        return self._fallback_plan(request, hypotheses)
+        return self.compose_result(request, hypotheses, allow_fallback=True).plan
 
-    def _prompt(self, request: TravelRequest, hypotheses: list[Hypothesis]) -> str:
-        return (
-            "Create a travel plan as strict JSON matching these top-level fields: "
-            "destination, days, travelers, currency, summary, assumptions, itinerary, "
-            "budget_breakdown, estimated_total, local_transport_plan, food_recommendations, "
-            "booking_priorities, cautions, verification_required, swarm_insights.\n"
-            "Itinerary must contain exactly the requested number of days. Each day has day, theme, activities. "
-            "Each activity has time_of_day, title, description, estimated_cost, location_or_area, "
-            "transport_note, reservation_note.\n"
-            "Budget items have category, estimated_cost, notes. Keep estimates within budget when reasonable. "
-            "Treat venue names, costs, schedules, transportation, and availability as estimates requiring verification. "
-            "Never claim bookings or reservations were made.\n"
-            f"Request:\n{format_travel_request(request)}\n"
-            f"Ranked swarm insights:\n{json.dumps([asdict(h) for h in hypotheses], indent=2)}"
+    def compose_result(
+        self,
+        request: TravelRequest,
+        hypotheses: list[Hypothesis],
+        allow_fallback: bool = False,
+    ) -> TravelCompositionResult:
+        classified = classify_hypotheses(hypotheses, request.currency)
+        schema = build_travel_plan_json_schema(request)
+        self.debug_data = {
+            "request": asdict(request),
+            "classified_hypotheses": [asdict(item) for item in classified],
+            "schema": schema,
+        }
+
+        schema_issues = preflight_json_schema(schema)
+        if schema_issues:
+            self.debug_data["schema_preflight_errors"] = schema_issues
+            return self._handle_failure(
+                request,
+                classified,
+                "invalid_schema",
+                schema_issues,
+                allow_fallback,
+                False,
+            )
+
+        if self.provider is None:
+            result = TravelCompositionResult(
+                plan=self._fallback_plan(request, classified),
+                mode="deterministic_fallback",
+                error_category="provider_unavailable",
+                structured_output_used=False,
+                provider_mode="none",
+            )
+            self._write_debug(result)
+            return result
+
+        try:
+            first = self._generate(request, classified, schema, repair=False)
+        except ProviderStructuredOutputError as exc:
+            self.debug_data["provider_debug"] = exc.debug
+            result = self._failure_or_fallback(
+                request,
+                classified,
+                category=exc.category,
+                allow_fallback=allow_fallback,
+                structured_output_used=False,
+                provider_mode=exc.debug.get("generation_mode"),
+            )
+            self._write_debug(result)
+            if result.mode == "failed":
+                raise CompositionError(exc.category, provider_mode=exc.debug.get("generation_mode")) from exc
+            return result
+        except Exception as exc:
+            self.debug_data["provider_debug"] = {
+                "provider": getattr(self.provider, "mode_name", None),
+                "model": getattr(self.provider, "model", None),
+                "api_mode": None,
+                "generation_mode": None,
+                "structured_request_attempted": True,
+                "structured_output_used": False,
+                "http_status": None,
+                "error_code": None,
+                "exception_type": type(exc).__name__,
+                "sanitized_message": str(exc).replace("\n", " ")[:500],
+            }
+            result = self._failure_or_fallback(
+                request,
+                classified,
+                category="provider_error",
+                allow_fallback=allow_fallback,
+                structured_output_used=False,
+                provider_mode=None,
+            )
+            self._write_debug(result)
+            if result.mode == "failed":
+                raise CompositionError("provider_error") from exc
+            return result
+
+        self.debug_data["raw_provider_text"] = first.raw_text
+        self.debug_data["parsed_provider_object"] = first.parsed
+        self.debug_data["provider_debug"] = first.provider_debug or self._result_debug(first)
+
+        if first.mode == "refusal":
+            return self._handle_failure(
+                request,
+                classified,
+                "provider_refusal",
+                [],
+                allow_fallback,
+                first.structured_output_used,
+                provider_mode=first.generation_mode,
+            )
+        if first.mode == "incomplete":
+            return self._handle_failure(
+                request,
+                classified,
+                "incomplete_response",
+                [],
+                allow_fallback,
+                first.structured_output_used,
+                provider_mode=first.generation_mode,
+            )
+        if first.raw_text is not None and not first.raw_text.strip() and first.parsed is None:
+            return self._handle_failure(
+                request,
+                classified,
+                "empty_response",
+                [],
+                allow_fallback,
+                first.structured_output_used,
+                provider_mode=first.generation_mode,
+            )
+        plan, issues, category = self._plan_and_issues(first.parsed, request, classified)
+        if plan is not None and not issues:
+            result = TravelCompositionResult(
+                plan=plan,
+                mode="llm_structured",
+                structured_output_used=first.structured_output_used,
+                provider_mode=first.generation_mode,
+            )
+            self._write_debug(result)
+            return result
+
+        validation_errors = [issue.format() for issue in issues]
+        if self.repair_attempts == 1 and first.parsed is not None:
+            repair = self._repair(request, classified, schema, first.parsed, validation_errors)
+            self.debug_data["repair_response"] = {
+                "raw_text": repair.raw_text,
+                "parsed": repair.parsed,
+                "mode": repair.mode,
+                "structured_output_used": repair.structured_output_used,
+                "provider_debug": repair.provider_debug or self._result_debug(repair),
+            }
+            repaired_plan, repaired_issues, repaired_category = self._plan_and_issues(
+                repair.parsed,
+                request,
+                classified,
+            )
+            if repaired_plan is not None and not repaired_issues:
+                result = TravelCompositionResult(
+                    plan=repaired_plan,
+                    mode="llm_repaired",
+                    validation_errors=validation_errors,
+                    repair_attempted=True,
+                    repair_succeeded=True,
+                    structured_output_used=repair.structured_output_used,
+                    provider_mode=repair.generation_mode,
+                )
+                self._write_debug(result)
+                return result
+            validation_errors = [issue.format() for issue in repaired_issues] or validation_errors
+            category = "repair_failed"
+
+        return self._handle_failure(
+            request,
+            classified,
+            category or "schema_validation_failed",
+            validation_errors,
+            allow_fallback,
+            first.structured_output_used,
+            repair_attempted=self.repair_attempts == 1 and first.parsed is not None,
+            provider_mode=first.generation_mode,
         )
 
-    def _fallback_plan(self, request: TravelRequest, hypotheses: list[Hypothesis]) -> TravelPlan:
-        insights = [hypothesis.text for hypothesis in hypotheses]
+    def _generate(
+        self,
+        request: TravelRequest,
+        classified: list[ClassifiedHypothesis],
+        schema: dict,
+        repair: bool,
+    ) -> StructuredGenerationResult:
+        prompt = self._repair_prompt(request, classified, schema) if repair else self._prompt(request, classified, schema)
+        return self.provider.generate_structured(prompt, schema, "travel_plan")
+
+    def _result_debug(self, result: StructuredGenerationResult) -> dict:
+        return {
+            "provider": result.provider_name,
+            "model": result.model,
+            "api_mode": None,
+            "generation_mode": result.generation_mode or result.mode,
+            "structured_request_attempted": result.structured_output_used,
+            "structured_output_used": result.structured_output_used,
+            "http_status": None,
+            "error_code": None,
+            "exception_type": None,
+            "sanitized_message": result.sanitized_failure_detail,
+        }
+
+    def _repair(
+        self,
+        request: TravelRequest,
+        classified: list[ClassifiedHypothesis],
+        schema: dict,
+        invalid_payload: dict,
+        validation_errors: list[str],
+    ) -> StructuredGenerationResult:
+        self.debug_data["invalid_provider_object"] = invalid_payload
+        self.debug_data["validation_errors"] = validation_errors
+        self.debug_data["repair_prompt_context"] = {
+            "validation_errors": validation_errors,
+        }
+        prompt = self._repair_prompt(
+            request,
+            classified,
+            schema,
+            invalid_payload=invalid_payload,
+            validation_errors=validation_errors,
+        )
+        return self.provider.generate_structured(prompt, schema, "travel_plan")
+
+    def _plan_and_issues(
+        self,
+        payload: dict | None,
+        request: TravelRequest,
+        classified: list[ClassifiedHypothesis],
+    ) -> tuple[TravelPlan | None, list[ValidationIssue], str | None]:
+        if payload is None:
+            return None, [ValidationIssue("response", "could not parse JSON object", "invalid_json")], "invalid_json"
+        try:
+            plan = travel_plan_from_dict(payload)
+        except ValueError as exc:
+            return None, [ValidationIssue("response", str(exc), "schema_validation_failed")], "schema_validation_failed"
+        issues = validate_travel_plan(plan, request, classified, strict_llm=True)
+        if not issues:
+            return plan, [], None
+        return plan, issues, dominant_category(issues)
+
+    def _handle_failure(
+        self,
+        request: TravelRequest,
+        classified: list[ClassifiedHypothesis],
+        category: str,
+        validation_errors: list[str],
+        allow_fallback: bool,
+        structured_output_used: bool,
+        repair_attempted: bool = False,
+        provider_mode: str | None = None,
+    ) -> TravelCompositionResult:
+        result = self._failure_or_fallback(
+            request,
+            classified,
+            category,
+            allow_fallback,
+            structured_output_used,
+            validation_errors,
+            repair_attempted,
+            provider_mode,
+        )
+        self._write_debug(result)
+        if result.mode == "failed":
+            raise CompositionError(
+                category,
+                validation_errors=validation_errors,
+                repair_attempted=repair_attempted,
+                structured_output_used=structured_output_used,
+                provider_mode=provider_mode,
+            )
+        return result
+
+    def _failure_or_fallback(
+        self,
+        request: TravelRequest,
+        classified: list[ClassifiedHypothesis],
+        category: str,
+        allow_fallback: bool,
+        structured_output_used: bool,
+        validation_errors: list[str] | None = None,
+        repair_attempted: bool = False,
+        provider_mode: str | None = None,
+    ) -> TravelCompositionResult:
+        if allow_fallback:
+            return TravelCompositionResult(
+                plan=self._fallback_plan(request, classified),
+                mode="deterministic_fallback",
+                error_category=category,
+                validation_errors=validation_errors or [],
+                repair_attempted=repair_attempted,
+                repair_succeeded=False,
+                structured_output_used=structured_output_used,
+                provider_mode=provider_mode,
+            )
+        return TravelCompositionResult(
+            plan=None,
+            mode="failed",
+            error_category=category,
+            validation_errors=validation_errors or [],
+            repair_attempted=repair_attempted,
+            repair_succeeded=False,
+            structured_output_used=structured_output_used,
+            provider_mode=provider_mode,
+        )
+
+    def _prompt(
+        self,
+        request: TravelRequest,
+        classified: list[ClassifiedHypothesis],
+        schema: dict,
+    ) -> str:
+        return (
+            "Return a complete JSON object that strictly conforms to the supplied JSON Schema. "
+            "Use the schema as the contract, not as an example. Do not include markdown or prose outside JSON.\n"
+            "Transform categorized swarm insights into a coherent travel plan. Do not copy whole hypotheses unless wording naturally fits. "
+            "Destination and itinerary insights may influence activities. Food insights may influence food activities and food_recommendations. "
+            "Transport insights belong in transport fields or actual day 1/final-day transfer activities. Budget insights belong in budget_breakdown. "
+            "Feasibility insights belong in assumptions, cautions, corrections, or rejected-plan guidance.\n"
+            "All monetary amounts must be numeric fields only. Do not put currency symbols, currency codes, or monetary literals in prose fields. "
+            f"The global currency is {request.currency}; do not convert or mention alternative currencies. "
+            "Calculate budget_breakdown, estimated_total, and unallocated_budget before responding.\n"
+            "Do not make route-optimization, precise timing, verified-proximity, booking, live-price, or live-availability claims. "
+            "Use approximate area grouping language and include route verification.\n"
+            f"Request:\n{format_travel_request(request)}\n"
+            f"Categorized swarm evidence:\n{json.dumps(grouped_hypotheses(classified), indent=2)}\n"
+            f"JSON Schema:\n{json.dumps(schema, indent=2)}"
+        )
+
+    def _repair_prompt(
+        self,
+        request: TravelRequest,
+        classified: list[ClassifiedHypothesis],
+        schema: dict,
+        invalid_payload: dict | None = None,
+        validation_errors: list[str] | None = None,
+    ) -> str:
+        return (
+            "Repair the invalid travel plan by returning a complete corrected JSON object. "
+            "Do not explain the repair. Do not omit required fields. Use the same schema exactly.\n"
+            f"Request:\n{format_travel_request(request)}\n"
+            f"Validation errors:\n{json.dumps(validation_errors or [], indent=2)}\n"
+            f"Invalid object:\n{json.dumps(invalid_payload or {}, indent=2)}\n"
+            f"Categorized swarm evidence:\n{json.dumps(grouped_hypotheses(classified), indent=2)}\n"
+            f"JSON Schema:\n{json.dumps(schema, indent=2)}"
+        )
+
+    def _fallback_plan(
+        self,
+        request: TravelRequest,
+        classified: list[ClassifiedHypothesis],
+    ) -> TravelPlan:
+        by_category = {name: [] for name in ("destination", "itinerary", "budget", "transport", "food", "feasibility", "other")}
+        for insight in classified:
+            by_category[insight.category].append(insight)
+        activity_insights = by_category["destination"] + by_category["itinerary"]
+        food_insights = by_category["food"]
         itinerary = [
             TravelDay(
                 day=day,
-                theme=self._theme_for_day(day, request, insights),
-                activities=[
-                    self._activity("morning", day, request, insights, 0),
-                    self._activity("afternoon", day, request, insights, 1),
-                    self._activity("evening", day, request, insights, 2),
-                ],
+                theme=self._fallback_theme(day, request, activity_insights),
+                activities=self._fallback_activities(day, request, activity_insights, food_insights),
             )
             for day in range(1, request.days + 1)
         ]
-        budget = self._budget(request)
-        return TravelPlan(
+        budget, unallocated = self._fallback_budget(request, by_category["budget"])
+        estimated_total = round(sum(item.estimated_cost for item in budget), 2)
+        plan = TravelPlan(
+            schema_version="1.0",
             destination=request.destination,
             days=request.days,
             travelers=request.travelers,
             currency=request.currency,
-            summary=(
-                f"{request.days}-day {request.pace} trip to {request.destination} "
-                "built from ranked swarm insights."
-            ),
+            requested_budget=request.budget,
+            estimated_total=estimated_total,
+            unallocated_budget=unallocated,
+            summary="Deterministic fallback travel plan; use as a structured draft requiring verification.",
             assumptions=[
-                "Costs are rough estimates.",
-                "Live opening hours, availability, transit details, and reservations must be verified.",
+                "This is deterministic fallback output because LLM composition was unavailable or not allowed.",
+                "All costs are rough estimates represented only in numeric fields.",
+                "Excluded budget categories are not counted in estimated_total.",
             ],
             itinerary=itinerary,
             budget_breakdown=budget,
-            estimated_total=sum(item.estimated_cost for item in budget),
             local_transport_plan=[
-                f"Use {request.local_transport} for local travel unless live conditions suggest otherwise.",
-                f"Airport transfer preference: {request.airport_transfer}.",
+                "Use the requested local transport preference after verification.",
+                "Group activities using broad neighborhood knowledge, subject to route verification.",
+                *[insight.text for insight in by_category["transport"]],
             ],
-            food_recommendations=self._food_recommendations(request),
+            food_recommendations=[
+                *[f"Prioritize {preference}; verify dietary fit." for preference in request.food_preferences],
+                *[insight.text for insight in food_insights],
+            ]
+            or ["Choose dining areas near planned activities and verify dietary fit."],
             booking_priorities=[
                 "Verify lodging, high-demand attractions, restaurants, and transport before committing.",
             ],
             cautions=[
-                "This plan does not make bookings or verify real-time availability.",
-                "Adjust timing after checking current local schedules and travel times.",
+                "This workflow does not make bookings or verify real-time availability.",
+                "Do not rely on approximate area grouping until routes and timing are checked.",
+                *[insight.text for insight in by_category["feasibility"]],
             ],
             verification_required=[
                 "Prices",
@@ -91,62 +502,144 @@ class TravelPlanComposer:
                 "Ticket availability",
                 "Restaurant availability",
                 "Transit schedules",
+                "Routes, distances, accessibility, and travel times",
             ],
-            swarm_insights=insights,
+            swarm_insights=[insight.text for insight in classified],
         )
+        return plan
 
-    def _theme_for_day(self, day: int, request: TravelRequest, insights: list[str]) -> str:
-        if day == 1 and request.arrival_time:
-            return "Arrival and easy orientation"
-        if day == request.days and request.departure_time:
-            return "Departure-friendly highlights"
-        if insights:
-            return insights[(day - 1) % len(insights)]
-        return f"{request.destination} highlights"
-
-    def _activity(
+    def _fallback_theme(
         self,
-        time_of_day: str,
         day: int,
         request: TravelRequest,
-        insights: list[str],
-        offset: int,
-    ) -> TravelActivity:
-        insight = insights[(day + offset - 1) % len(insights)] if insights else "Explore a suitable area"
-        cost = round((request.budget / max(request.days, 1)) * 0.08, 2)
-        return TravelActivity(
-            time_of_day=time_of_day,
-            title=f"{time_of_day.title()} plan",
-            description=insight,
-            estimated_cost=cost,
-            location_or_area=request.destination,
-            transport_note=f"Use {request.local_transport}; verify routes and timing locally.",
-            reservation_note="Verify availability before relying on this recommendation.",
-        )
+        insights: list[ClassifiedHypothesis],
+    ) -> str:
+        if day == 1 and request.arrival_time:
+            return "Arrival and orientation"
+        if day == request.days and request.departure_time:
+            return "Departure-friendly planning"
+        if day <= len(insights):
+            return "Approximate area exploration"
+        return "Flexible independent exploration"
 
-    def _budget(self, request: TravelRequest) -> list[BudgetItem]:
-        lodging_share = 0.35 if request.include_lodging_in_budget else 0.0
-        flight_share = 0.25 if request.include_flights_in_budget else 0.0
-        food_share = 0.2
-        transport_share = 0.1
-        activity_share = max(0.0, 1.0 - lodging_share - flight_share - food_share - transport_share)
-        shares = [
-            ("lodging", lodging_share, "Estimate only; verify nightly rates and taxes."),
-            ("flights", flight_share, "Included only because the request asks to include flights."),
-            ("food", food_share, "Estimate for meals and food experiences."),
-            ("local_transport", transport_share, "Estimate for transfers and local mobility."),
-            ("activities", activity_share, "Estimate for attractions, tickets, and experiences."),
-        ]
-        return [
-            BudgetItem(category=category, estimated_cost=round(request.budget * share, 2), notes=notes)
-            for category, share, notes in shares
-            if share > 0
-        ]
-
-    def _food_recommendations(self, request: TravelRequest) -> list[str]:
-        if request.food_preferences:
+    def _fallback_activities(
+        self,
+        day: int,
+        request: TravelRequest,
+        activity_insights: list[ClassifiedHypothesis],
+        food_insights: list[ClassifiedHypothesis],
+    ) -> list[TravelActivity]:
+        if day <= len(activity_insights):
+            insight = activity_insights[day - 1]
             return [
-                f"Prioritize {preference}; verify availability and dietary fit."
-                for preference in request.food_preferences
+                TravelActivity(
+                    time_of_day="flexible",
+                    activity_type="other",
+                    title=self._safe_activity_title(insight.text),
+                    description=insight.text,
+                    estimated_cost=None,
+                    location_or_area=request.destination,
+                    transport_note="Verify routes, distances, accessibility, and travel times before relying on this sequence.",
+                    reservation_note="Verify availability before relying on this recommendation.",
+                    source_insight_ids=[insight.id],
+                )
             ]
-        return ["Choose dining areas near the day's activities and verify dietary fit."]
+        if food_insights:
+            insight = food_insights[(day - len(activity_insights) - 1) % len(food_insights)]
+            return [
+                TravelActivity(
+                    time_of_day="flexible",
+                    activity_type="food",
+                    title="Food experience exploration",
+                    description=insight.text,
+                    estimated_cost=None,
+                    location_or_area=request.destination,
+                    transport_note="Verify routes, distances, accessibility, and travel times.",
+                    reservation_note="Verify dietary fit and availability.",
+                    source_insight_ids=[insight.id],
+                )
+            ]
+        return [
+            TravelActivity(
+                time_of_day="flexible",
+                activity_type="rest",
+                title=f"Flexible independent exploration day {day}",
+                description=(
+                    f"Use day {day} for rest, independent exploration, or a verified activity added later."
+                ),
+                estimated_cost=None,
+                location_or_area=request.destination,
+                transport_note="Verify routes, distances, accessibility, and travel times.",
+                reservation_note="Verify availability before relying on this block.",
+                source_insight_ids=[],
+            )
+        ]
+
+    def _safe_activity_title(self, text: str) -> str:
+        cleaned = text.split(".")[0].strip()
+        if len(cleaned) > 55:
+            cleaned = cleaned[:55].rsplit(" ", 1)[0]
+        return cleaned or "Flexible independent exploration"
+
+    def _fallback_budget(
+        self,
+        request: TravelRequest,
+        budget_insights: list[ClassifiedHypothesis],
+    ) -> tuple[list[BudgetItem], float]:
+        weights = self._fallback_weights(request)
+        budget = Decimal(str(request.budget)).quantize(Decimal("0.01"))
+        unallocated = (budget * weights.pop("unallocated", Decimal("0"))).quantize(
+            Decimal("0.01"),
+            rounding=ROUND_HALF_UP,
+        )
+        remaining = budget - unallocated
+        items: list[BudgetItem] = []
+        allocated = Decimal("0.00")
+        categories = list(weights.items())
+        for index, (category, weight) in enumerate(categories):
+            amount = remaining - allocated if index == len(categories) - 1 else (budget * weight).quantize(
+                Decimal("0.01"),
+                rounding=ROUND_HALF_UP,
+            )
+            allocated += amount
+            notes = "Fallback estimate; verify before booking."
+            if category == "activities" and budget_insights:
+                notes = sanitize_hypothesis_text("; ".join(insight.text for insight in budget_insights), request.currency)
+            items.append(BudgetItem(category=category, estimated_cost=float(amount), notes=notes))
+        return items, float(unallocated)
+
+    def _fallback_weights(self, request: TravelRequest) -> dict[str, Decimal]:
+        if request.include_lodging_in_budget and request.include_flights_in_budget:
+            return dict(BOTH_LODGING_AND_FLIGHTS_WEIGHTS)
+        weights = dict(DEFAULT_FALLBACK_WEIGHTS)
+        if not request.include_lodging_in_budget:
+            lodging = weights.pop("lodging")
+            keys = list(weights.keys())
+            total = sum(weights[key] for key in keys)
+            for key in keys:
+                weights[key] += lodging * (weights[key] / total)
+        if request.include_flights_in_budget:
+            reduction_pool = sum(weights.values())
+            weights = {
+                key: value * (Decimal("1.00") - FLIGHT_WEIGHT_WHEN_ADDED) / reduction_pool
+                for key, value in weights.items()
+            }
+            weights["flights"] = FLIGHT_WEIGHT_WHEN_ADDED
+        return weights
+
+    def _write_debug(self, result: TravelCompositionResult) -> None:
+        if self.debug_output is None:
+            return
+        payload = {
+            **self.debug_data,
+            "final_mode": result.mode,
+            "error_category": result.error_category,
+            "validation_errors": result.validation_errors,
+            "repair_attempted": result.repair_attempted,
+            "repair_succeeded": result.repair_succeeded,
+            "structured_output_used": result.structured_output_used,
+            "provider_mode": result.provider_mode,
+            "final_plan": travel_plan_to_dict(result.plan) if result.plan is not None else None,
+        }
+        self.debug_output.parent.mkdir(parents=True, exist_ok=True)
+        self.debug_output.write_text(json.dumps(payload, indent=2), encoding="utf-8")
