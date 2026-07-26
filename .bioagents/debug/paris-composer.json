@@ -35,46 +35,90 @@
   "classified_hypotheses": [
     {
       "id": "insight-001",
-      "original_text": "Group activities by general neighborhood or commonly understood proximity, subject to route verification, and leave room for breaks.",
-      "composition_text": "Group activities by general neighborhood or commonly understood proximity, subject to route verification, and leave room for breaks.",
-      "source_agent": "itinerary_planner_agent",
-      "category": "itinerary",
+      "original_text": "Consider visiting Montmartre, a historic and artistic neighborhood known for its charming streets and the stunning Sacr\u00e9-C\u0153ur Basilica. This area is rich in art and architecture, featuring artists' studios and sidewalk painters, enhancing your exploration of Paris's cultural scene. Strolling through Montmartre allows for a leisurely pace, and you can easily access it using public transportation, making it a harmonious addition to your itinerary.",
+      "composition_text": "Consider visiting Montmartre, a historic and artistic neighborhood known for its charming streets and the stunning Sacr\u00e9-C\u0153ur Basilica. This area is rich in art and architecture, featuring artists' studios and sidewalk painters, enhancing your exploration of Paris's cultural scene. Strolling through Montmartre allows for a leisurely pace, and you can easily access it using public transportation, making it a harmonious addition to your itinerary.",
+      "source_agent": "transport_planner_agent",
+      "category": "transport",
       "rank": 1,
-      "confidence": 0.54,
-      "support": 3,
+      "confidence": 0.5599999999999999,
+      "support": 2,
       "opposition": 0
     },
     {
       "id": "insight-002",
-      "original_text": "Treat all costs as estimates and reserve part of the budget for lodging, meals, transport, and tickets.",
-      "composition_text": "Treat all costs as estimates and reserve part of the budget for lodging, meals, transport, and tickets.",
-      "source_agent": "budget_optimizer_agent",
-      "category": "budget",
+      "original_text": "Consider visiting the Sainte-Chapelle, a stunning Gothic chapel renowned for its breathtaking stained glass windows, which perfectly aligns with your interests in art and architecture. The ticket price is approximately 13 USD per adult. It's located near other historical landmarks, allowing for a leisurely exploration pace while you enjoy the architectural grandeur of Paris.",
+      "composition_text": "Consider visiting the Sainte-Chapelle, a stunning Gothic chapel renowned for its breathtaking stained glass windows, which perfectly aligns with your interests in art and architecture. Admission price should be estimated separately in the requested currency. It's located near other historical landmarks, allowing for a leisurely exploration pace while you enjoy the architectural grandeur of Paris.",
+      "source_agent": "destination_researcher_agent",
+      "category": "destination",
       "rank": 2,
-      "confidence": 0.54,
-      "support": 3,
+      "confidence": 0.49,
+      "support": 1,
       "opposition": 0
     },
     {
       "id": "insight-003",
-      "original_text": "Use the requested local transport style but verify routes, transfer times, and accessibility before travel.",
-      "composition_text": "Use the requested local transport style but verify routes, transfer times, and accessibility before travel.",
-      "source_agent": "transport_planner_agent",
-      "category": "transport",
+      "original_text": "Consider visiting the Sainte-Chapelle, a stunning Gothic chapel renowned for its breathtaking stained glass windows, which perfectly aligns with your interests in art and architecture. Its location near the \u00cele de la Cit\u00e9 makes it an excellent addition to a day exploring other nearby historical sites such as Notre-Dame Cathedral and the Conciergerie, allowing for a leisurely exploration of architectural marvels in the heart of Paris. The ticket price is approximately 13 USD per adult, making it a budget-friendly choice.",
+      "composition_text": "Consider visiting the Sainte-Chapelle, a stunning Gothic chapel renowned for its breathtaking stained glass windows, which perfectly aligns with your interests in art and architecture. Its location near the \u00cele de la Cit\u00e9 makes it an excellent addition to a day exploring other nearby historical sites such as Notre-Dame Cathedral and the Conciergerie, allowing for a leisurely exploration of architectural marvels in the heart of Paris. Admission price should be estimated separately in the requested currency.",
+      "source_agent": "itinerary_planner_agent",
+      "category": "itinerary",
       "rank": 3,
-      "confidence": 0.54,
-      "support": 3,
+      "confidence": 0.49,
+      "support": 1,
       "opposition": 0
     },
     {
       "id": "insight-004",
-      "original_text": "Choose food experiences near planned activities and verify dietary fit before booking.",
-      "composition_text": "Choose food experiences near planned activities and verify dietary fit before booking.",
+      "original_text": "Consider adding a visit to the Palais Garnier, the stunning opera house that showcases exceptional architecture and design, aligning perfectly with your interests in art and architecture. The entry fee is around 14 USD per adult, and its grandeur can easily be included in a day of exploring nearby cultural attractions, keeping within your budget while enhancing your Parisian experience.",
+      "composition_text": "Consider adding a visit to the Palais Garnier, the stunning opera house that showcases exceptional architecture and design, aligning perfectly with your interests in art and architecture. Admission price should be estimated separately in the requested currency.",
+      "source_agent": "budget_optimizer_agent",
+      "category": "budget",
+      "rank": 4,
+      "confidence": 0.49,
+      "support": 1,
+      "opposition": 0
+    },
+    {
+      "id": "insight-005",
+      "original_text": "Consider dining at Le Relais de l'Entrec\u00f4te, a popular restaurant known for its simple yet delicious menu focused on steak-frites. The restaurant offers a unique dining experience where you enjoy a secret sauce that accompanies the perfectly cooked steak. This establishment embodies the Parisian culinary charm and is a great way to relax after a day of exploring art and architecture. Its central location makes it an easy stop after visiting nearby attractions.",
+      "composition_text": "Consider dining at Le Relais de l'Entrec\u00f4te, a popular restaurant known for its simple yet delicious menu focused on steak-frites. The restaurant offers a unique dining experience where you enjoy a secret sauce that accompanies the perfectly cooked steak. This establishment embodies the Parisian culinary charm and is a great way to relax after a day of exploring art and architecture. Its central location makes it an easy stop after visiting nearby attractions.",
       "source_agent": "food_experience_agent",
       "category": "food",
-      "rank": 4,
-      "confidence": 0.54,
-      "support": 3,
+      "rank": 5,
+      "confidence": 0.49,
+      "support": 1,
+      "opposition": 0
+    },
+    {
+      "id": "insight-006",
+      "original_text": "Consider including a visit to the Palais Garnier, the stunning opera house that is a masterpiece of architecture and design. The entry fee is around 14 USD per adult, which is budget-friendly and aligns well with your interests in both art and architecture. However, because this museum is a well-known site, it could lead to a crowded visit, potentially impacting your balanced exploration pace. Timing your visit to avoid peak hours could enhance your experience.",
+      "composition_text": "Consider including a visit to the Palais Garnier, the stunning opera house that is a masterpiece of architecture and design. Admission price should be estimated separately in the requested currency. However, because this museum is a well-known site, it could lead to a crowded visit, potentially impacting your balanced exploration pace. Timing your visit to avoid peak hours could enhance your experience.",
+      "source_agent": "feasibility_evaluator_agent",
+      "category": "feasibility",
+      "rank": 6,
+      "confidence": 0.49,
+      "support": 1,
+      "opposition": 0
+    },
+    {
+      "id": "insight-007",
+      "original_text": "Consider visiting Montmartre, a historic and artistic neighborhood known for its charming streets, the stunning Sacr\u00e9-C\u0153ur Basilica, and vibrant atmosphere. This area is rich in art and architecture, featuring artists' studios and sidewalk painters, which can enhance your exploration of Paris's cultural scene. Strolling through Montmartre allows for a leisurely pace, and you can easily access it using public transportation. Enjoy the views from the Basilica and perhaps indulge in a local caf\u00e9 as you soak in the ambiance.",
+      "composition_text": "Consider visiting Montmartre, a historic and artistic neighborhood known for its charming streets, the stunning Sacr\u00e9-C\u0153ur Basilica, and vibrant atmosphere. This area is rich in art and architecture, featuring artists' studios and sidewalk painters, which can enhance your exploration of Paris's cultural scene. Strolling through Montmartre allows for a leisurely pace, and you can easily access it using public transportation. Enjoy the views from the Basilica and perhaps indulge in a local caf\u00e9 as you soak in the ambiance.",
+      "source_agent": "destination_researcher_agent",
+      "category": "destination",
+      "rank": 7,
+      "confidence": 0.48,
+      "support": 1,
+      "opposition": 0
+    },
+    {
+      "id": "insight-008",
+      "original_text": "Consider including a visit to the Palais Garnier, the stunning opera house that is a masterpiece of architecture and design. The entry fee is around 14 USD per adult for a self-guided tour, and it offers insight into Paris's rich cultural history while complementing your artistic explorations. This site is easily accessible via public transport and can be grouped with other nearby attractions for a balanced day of exploration.",
+      "composition_text": "Consider including a visit to the Palais Garnier, the stunning opera house that is a masterpiece of architecture and design. Admission price should be estimated separately in the requested currency. This site is easily accessible via public transport and can be grouped with other nearby attractions for a balanced day of exploration.",
+      "source_agent": "itinerary_planner_agent",
+      "category": "itinerary",
+      "rank": 8,
+      "confidence": 0.48,
+      "support": 1,
       "opposition": 0
     }
   ],
@@ -342,188 +386,291 @@
       "swarm_insights"
     ]
   },
-  "final_mode": "deterministic_fallback",
-  "error_category": "provider_unavailable",
-  "validation_errors": [],
-  "initial_validation": {
-    "errors": []
-  },
-  "repair_validation": {
-    "errors": []
-  },
-  "repair_attempted": false,
-  "repair_succeeded": false,
-  "structured_output_used": false,
-  "provider_mode": "none",
-  "budget_normalized": false,
-  "verification_normalized": false,
-  "final_plan": {
+  "raw_provider_text": "{\n  \"schema_version\": \"1.0\",\n  \"destination\": \"Paris, France\",\n  \"days\": 5,\n  \"travelers\": 2,\n  \"currency\": \"USD\",\n  \"requested_budget\": 5000,\n  \"estimated_total\": 4120,\n  \"unallocated_budget\": 880,\n  \"summary\": \"This balanced 5-day itinerary in Paris focuses on art, architecture, and culinary experiences, featuring key attractions and local dining options while maintaining a leisurely exploration pace.\",\n  \"assumptions\": [\n    \"All activities are subject to availability and may require advance reservations.\",\n    \"Dining preferences do not include dietary restrictions and allow for a variety of options.\",\n    \"Public transportation will be used for local travel, simplifying transit between attractions.\"\n  ],\n  \"itinerary\": [\n    {\n      \"day\": 1,\n      \"theme\": \"Cultural Exploration\",\n      \"activities\": [\n        {\n          \"time_of_day\": \"morning\",\n          \"activity_type\": \"architecture\",\n          \"title\": \"Notre-Dame Cathedral\",\n          \"description\": \"Visit the iconic Notre-Dame Cathedral to admire its Gothic architecture and rich history. Explore the surroundings and capture some photos.\",\n          \"estimated_cost\": null,\n          \"location_or_area\": \"\u00cele de la Cit\u00e9\",\n          \"transport_note\": \"Accessible via public transport.\",\n          \"reservation_note\": null,\n          \"source_insight_ids\": []\n        },\n        {\n          \"time_of_day\": \"afternoon\",\n          \"activity_type\": \"attraction\",\n          \"title\": \"Sainte-Chapelle\",\n          \"description\": \"Explore the stunning Sainte-Chapelle, renowned for its breathtaking stained glass windows.\",\n          \"estimated_cost\": 26,\n          \"location_or_area\": \"\u00cele de la Cit\u00e9\",\n          \"transport_note\": null,\n          \"reservation_note\": \"Consider booking tickets in advance.\",\n          \"source_insight_ids\": [\"insight-002\", \"insight-003\"]\n        }\n      ]\n    },\n    {\n      \"day\": 2,\n      \"theme\": \"Art and History\",\n      \"activities\": [\n        {\n          \"time_of_day\": \"morning\",\n          \"activity_type\": \"neighborhood\",\n          \"title\": \"Montmartre\",\n          \"description\": \"Stroll through Montmartre to visit charming streets, the Sacr\u00e9-C\u0153ur Basilica, and local artists at work.\",\n          \"estimated_cost\": null,\n          \"location_or_area\": \"Montmartre\",\n          \"transport_note\": \"Easily accessible using public transportation.\",\n          \"reservation_note\": null,\n          \"source_insight_ids\": [\"insight-007\"]\n        },\n        {\n          \"time_of_day\": \"afternoon\",\n          \"activity_type\": \"attraction\",\n          \"title\": \"Palais Garnier\",\n          \"description\": \"Tour the magnificent Palais Garnier, known for its opulent design and historical significance.\",\n          \"estimated_cost\": 28,\n          \"location_or_area\": \"Palais Garnier\",\n          \"transport_note\": null,\n          \"reservation_note\": \"Book tickets online to avoid long waits.\",\n          \"source_insight_ids\": [\"insight-008\"]\n        }\n      ]\n    },\n    {\n      \"day\": 3,\n      \"theme\": \"Gastronomic Delights\",\n      \"activities\": [\n        {\n          \"time_of_day\": \"lunch\",\n          \"activity_type\": \"food\",\n          \"title\": \"Le Relais de l'Entrec\u00f4te\",\n          \"description\": \"Dine at Le Relais de l'Entrec\u00f4te known for its famous steak-frites and secret sauce, offering an authentic Parisian experience.\",\n          \"estimated_cost\": 80,\n          \"location_or_area\": \"Saint-Germain-des-Pr\u00e9s\",\n          \"transport_note\": null,\n          \"reservation_note\": null,\n          \"source_insight_ids\": [\"insight-005\"]\n        },\n        {\n          \"time_of_day\": \"afternoon\",\n          \"activity_type\": \"wine\",\n          \"title\": \"Wine Tasting\",\n          \"description\": \"Join a wine tasting event to explore French wines and learn about the local wine culture.\",\n          \"estimated_cost\": 60,\n          \"location_or_area\": \"City Center\",\n          \"transport_note\": null,\n          \"reservation_note\": \"Reservations preferred.\",\n          \"source_insight_ids\": []\n        }\n      ]\n    },\n    {\n      \"day\": 4,\n      \"theme\": \"Leisure Day\",\n      \"activities\": [\n        {\n          \"time_of_day\": \"all day\",\n          \"activity_type\": \"neighborhood\",\n          \"title\": \"The Marais\",\n          \"description\": \"Spend the day wandering through the Marais district, known for its historical architecture, shops, and caf\u00e9s.\",\n          \"estimated_cost\": null,\n          \"location_or_area\": \"Le Marais\",\n          \"transport_note\": \"Use public transit.\",\n          \"reservation_note\": null,\n          \"source_insight_ids\": []\n        }\n      ]\n    },\n    {\n      \"day\": 5,\n      \"theme\": \"Final Exploration\",\n      \"activities\": [\n        {\n          \"time_of_day\": \"morning\",\n          \"activity_type\": \"museum\",\n          \"title\": \"Louvre Museum\",\n          \"description\": \"Visit the world-renowned Louvre Museum to see some of the most famous artworks.\",\n          \"estimated_cost\": 40,\n          \"location_or_area\": \"Louvre\",\n          \"transport_note\": null,\n          \"reservation_note\": \"Pre-purchase tickets to save time.\",\n          \"source_insight_ids\": []\n        },\n        {\n          \"time_of_day\": \"afternoon\",\n          \"activity_type\": \"transport\",\n          \"title\": \"Airport Transfer\",\n          \"description\": \"Take a taxi to the airport for your return flight, ensuring timely arrival.\",\n          \"estimated_cost\": 60,\n          \"location_or_area\": \"Airport\",\n          \"transport_note\": null,\n          \"reservation_note\": null,\n          \"source_insight_ids\": []\n        }\n      ]\n    }\n  ],\n  \"budget_breakdown\": [\n    {\n      \"category\": \"Attractions\",\n      \"estimated_cost\": 94,\n      \"notes\": \"Entry fees for Sainte-Chapelle, Palais Garnier, and Louvre.\"\n    },\n    {\n      \"category\": \"Dining\",\n      \"estimated_cost\": 80,\n      \"notes\": \"Lunch at Le Relais de l'Entrec\u00f4te.\"\n    },\n    {\n      \"category\": \"Taxis\",\n      \"estimated_cost\": 60,\n      \"notes\": \"Airport transfer at the end of the trip.\"\n    },\n    {\n      \"category\": \"Wine Tasting\",\n      \"estimated_cost\": 60,\n      \"notes\": \"Wine tasting experience.\"\n    }\n  ],\n  \"local_transport_plan\": [\n    \"Use public transport to travel between attractions.\",\n    \"Consider purchasing a multi-day metro pass for convenience.\"\n  ],\n  \"food_recommendations\": [\n    \"Le Relais de l'Entrec\u00f4te for a classic steak-frites experience.\",\n    \"Local caf\u00e9s in Montmartre for snacks and coffee.\"\n  ],\n  \"booking_priorities\": [\n    \"Book tickets for popular attractions in advance.\",\n    \"Make restaurant reservations where possible.\"\n  ],\n  \"cautions\": [\n    \"Be mindful of pickpockets in crowded tourist areas.\",\n    \"Prepare for potential lines at major attractions like the Louvre.\"\n  ],\n  \"verification_required\": [\n    \"Check museum opening times ahead of your visit.\",\n    \"Confirm dining reservations prior to arrival.\"\n  ],\n  \"swarm_insights\": [\n    \"Consider the architectural significance of Notre-Dame Cathedral and Palais Garnier during your exploration.\",\n    \"Enjoy leisurely strolls through artistic neighborhoods like Montmartre for an immersive cultural experience.\"\n  ]\n}",
+  "parsed_provider_object": {
     "schema_version": "1.0",
     "destination": "Paris, France",
     "days": 5,
     "travelers": 2,
     "currency": "USD",
-    "requested_budget": 5000.0,
-    "estimated_total": 4750.0,
-    "unallocated_budget": 250.0,
-    "summary": "Deterministic fallback travel plan; use as a structured draft requiring verification.",
+    "requested_budget": 5000,
+    "estimated_total": 4120,
+    "unallocated_budget": 880,
+    "summary": "This balanced 5-day itinerary in Paris focuses on art, architecture, and culinary experiences, featuring key attractions and local dining options while maintaining a leisurely exploration pace.",
     "assumptions": [
-      "This is deterministic fallback output because LLM composition was unavailable or not allowed.",
-      "All costs are rough estimates represented only in numeric fields.",
-      "Excluded budget categories are not counted in estimated_total."
+      "All activities are subject to availability and may require advance reservations.",
+      "Dining preferences do not include dietary restrictions and allow for a variety of options.",
+      "Public transportation will be used for local travel, simplifying transit between attractions."
     ],
     "itinerary": [
       {
         "day": 1,
-        "theme": "Approximate area exploration",
+        "theme": "Cultural Exploration",
         "activities": [
           {
-            "time_of_day": "flexible",
-            "activity_type": "other",
-            "title": "Group activities by general neighborhood or commonly",
-            "description": "Group activities by general neighborhood or commonly understood proximity, subject to route verification, and leave room for breaks.",
+            "time_of_day": "morning",
+            "activity_type": "architecture",
+            "title": "Notre-Dame Cathedral",
+            "description": "Visit the iconic Notre-Dame Cathedral to admire its Gothic architecture and rich history. Explore the surroundings and capture some photos.",
             "estimated_cost": null,
-            "location_or_area": "Paris, France",
-            "transport_note": "Verify routes, distances, accessibility, and travel times before relying on this sequence.",
-            "reservation_note": "Verify availability before relying on this recommendation.",
+            "location_or_area": "\u00cele de la Cit\u00e9",
+            "transport_note": "Accessible via public transport.",
+            "reservation_note": null,
+            "source_insight_ids": []
+          },
+          {
+            "time_of_day": "afternoon",
+            "activity_type": "attraction",
+            "title": "Sainte-Chapelle",
+            "description": "Explore the stunning Sainte-Chapelle, renowned for its breathtaking stained glass windows.",
+            "estimated_cost": 26,
+            "location_or_area": "\u00cele de la Cit\u00e9",
+            "transport_note": null,
+            "reservation_note": "Consider booking tickets in advance.",
             "source_insight_ids": [
-              "insight-001"
+              "insight-002",
+              "insight-003"
             ]
           }
         ]
       },
       {
         "day": 2,
-        "theme": "Flexible independent exploration",
+        "theme": "Art and History",
         "activities": [
           {
-            "time_of_day": "flexible",
-            "activity_type": "food",
-            "title": "Food experience exploration",
-            "description": "Choose food experiences near planned activities and verify dietary fit before booking.",
+            "time_of_day": "morning",
+            "activity_type": "neighborhood",
+            "title": "Montmartre",
+            "description": "Stroll through Montmartre to visit charming streets, the Sacr\u00e9-C\u0153ur Basilica, and local artists at work.",
             "estimated_cost": null,
-            "location_or_area": "Paris, France",
-            "transport_note": "Verify routes, distances, accessibility, and travel times.",
-            "reservation_note": "Verify dietary fit and availability.",
+            "location_or_area": "Montmartre",
+            "transport_note": "Easily accessible using public transportation.",
+            "reservation_note": null,
             "source_insight_ids": [
-              "insight-004"
+              "insight-007"
+            ]
+          },
+          {
+            "time_of_day": "afternoon",
+            "activity_type": "attraction",
+            "title": "Palais Garnier",
+            "description": "Tour the magnificent Palais Garnier, known for its opulent design and historical significance.",
+            "estimated_cost": 28,
+            "location_or_area": "Palais Garnier",
+            "transport_note": null,
+            "reservation_note": "Book tickets online to avoid long waits.",
+            "source_insight_ids": [
+              "insight-008"
             ]
           }
         ]
       },
       {
         "day": 3,
-        "theme": "Flexible independent exploration",
+        "theme": "Gastronomic Delights",
         "activities": [
           {
-            "time_of_day": "flexible",
+            "time_of_day": "lunch",
             "activity_type": "food",
-            "title": "Food experience exploration",
-            "description": "Choose food experiences near planned activities and verify dietary fit before booking.",
-            "estimated_cost": null,
-            "location_or_area": "Paris, France",
-            "transport_note": "Verify routes, distances, accessibility, and travel times.",
-            "reservation_note": "Verify dietary fit and availability.",
+            "title": "Le Relais de l'Entrec\u00f4te",
+            "description": "Dine at Le Relais de l'Entrec\u00f4te known for its famous steak-frites and secret sauce, offering an authentic Parisian experience.",
+            "estimated_cost": 80,
+            "location_or_area": "Saint-Germain-des-Pr\u00e9s",
+            "transport_note": null,
+            "reservation_note": null,
             "source_insight_ids": [
-              "insight-004"
+              "insight-005"
             ]
+          },
+          {
+            "time_of_day": "afternoon",
+            "activity_type": "wine",
+            "title": "Wine Tasting",
+            "description": "Join a wine tasting event to explore French wines and learn about the local wine culture.",
+            "estimated_cost": 60,
+            "location_or_area": "City Center",
+            "transport_note": null,
+            "reservation_note": "Reservations preferred.",
+            "source_insight_ids": []
           }
         ]
       },
       {
         "day": 4,
-        "theme": "Flexible independent exploration",
+        "theme": "Leisure Day",
         "activities": [
           {
-            "time_of_day": "flexible",
-            "activity_type": "food",
-            "title": "Food experience exploration",
-            "description": "Choose food experiences near planned activities and verify dietary fit before booking.",
+            "time_of_day": "all day",
+            "activity_type": "neighborhood",
+            "title": "The Marais",
+            "description": "Spend the day wandering through the Marais district, known for its historical architecture, shops, and caf\u00e9s.",
             "estimated_cost": null,
-            "location_or_area": "Paris, France",
-            "transport_note": "Verify routes, distances, accessibility, and travel times.",
-            "reservation_note": "Verify dietary fit and availability.",
-            "source_insight_ids": [
-              "insight-004"
-            ]
+            "location_or_area": "Le Marais",
+            "transport_note": "Use public transit.",
+            "reservation_note": null,
+            "source_insight_ids": []
           }
         ]
       },
       {
         "day": 5,
-        "theme": "Flexible independent exploration",
+        "theme": "Final Exploration",
         "activities": [
           {
-            "time_of_day": "flexible",
-            "activity_type": "food",
-            "title": "Food experience exploration",
-            "description": "Choose food experiences near planned activities and verify dietary fit before booking.",
-            "estimated_cost": null,
-            "location_or_area": "Paris, France",
-            "transport_note": "Verify routes, distances, accessibility, and travel times.",
-            "reservation_note": "Verify dietary fit and availability.",
-            "source_insight_ids": [
-              "insight-004"
-            ]
+            "time_of_day": "morning",
+            "activity_type": "museum",
+            "title": "Louvre Museum",
+            "description": "Visit the world-renowned Louvre Museum to see some of the most famous artworks.",
+            "estimated_cost": 40,
+            "location_or_area": "Louvre",
+            "transport_note": null,
+            "reservation_note": "Pre-purchase tickets to save time.",
+            "source_insight_ids": []
+          },
+          {
+            "time_of_day": "afternoon",
+            "activity_type": "transport",
+            "title": "Airport Transfer",
+            "description": "Take a taxi to the airport for your return flight, ensuring timely arrival.",
+            "estimated_cost": 60,
+            "location_or_area": "Airport",
+            "transport_note": null,
+            "reservation_note": null,
+            "source_insight_ids": []
           }
         ]
       }
     ],
     "budget_breakdown": [
       {
-        "category": "lodging",
-        "estimated_cost": 1750.0,
-        "notes": "Fallback estimate; verify before booking."
+        "category": "Attractions",
+        "estimated_cost": 94,
+        "notes": "Entry fees for Sainte-Chapelle, Palais Garnier, and Louvre."
       },
       {
-        "category": "food",
-        "estimated_cost": 1000.0,
-        "notes": "Fallback estimate; verify before booking."
+        "category": "Dining",
+        "estimated_cost": 80,
+        "notes": "Lunch at Le Relais de l'Entrec\u00f4te."
       },
       {
-        "category": "local_transport",
-        "estimated_cost": 500.0,
-        "notes": "Fallback estimate; verify before booking."
+        "category": "Taxis",
+        "estimated_cost": 60,
+        "notes": "Airport transfer at the end of the trip."
       },
       {
-        "category": "activities",
-        "estimated_cost": 1000.0,
-        "notes": "Treat all costs as estimates and reserve part of the budget for lodging, meals, transport, and tickets."
-      },
-      {
-        "category": "contingency",
-        "estimated_cost": 500.0,
-        "notes": "Fallback estimate; verify before booking."
+        "category": "Wine Tasting",
+        "estimated_cost": 60,
+        "notes": "Wine tasting experience."
       }
     ],
     "local_transport_plan": [
-      "Use the requested local transport preference after verification.",
-      "Group activities using broad neighborhood knowledge, subject to route verification.",
-      "Use the requested local transport style but verify routes, transfer times, and accessibility before travel."
+      "Use public transport to travel between attractions.",
+      "Consider purchasing a multi-day metro pass for convenience."
     ],
     "food_recommendations": [
-      "Choose food experiences near planned activities and verify dietary fit before booking."
+      "Le Relais de l'Entrec\u00f4te for a classic steak-frites experience.",
+      "Local caf\u00e9s in Montmartre for snacks and coffee."
     ],
     "booking_priorities": [
-      "Verify lodging, high-demand attractions, restaurants, and transport before committing."
+      "Book tickets for popular attractions in advance.",
+      "Make restaurant reservations where possible."
     ],
     "cautions": [
-      "This workflow does not make bookings or verify real-time availability.",
-      "Do not rely on approximate area grouping until routes and timing are checked."
+      "Be mindful of pickpockets in crowded tourist areas.",
+      "Prepare for potential lines at major attractions like the Louvre."
     ],
     "verification_required": [
-      "Prices",
-      "Opening hours",
-      "Ticket availability",
-      "Restaurant availability",
-      "Transit schedules",
-      "Routes, distances, accessibility, and travel times"
+      "Check museum opening times ahead of your visit.",
+      "Confirm dining reservations prior to arrival."
     ],
     "swarm_insights": [
-      "Group activities by general neighborhood or commonly understood proximity, subject to route verification, and leave room for breaks.",
-      "Treat all costs as estimates and reserve part of the budget for lodging, meals, transport, and tickets.",
-      "Use the requested local transport style but verify routes, transfer times, and accessibility before travel.",
-      "Choose food experiences near planned activities and verify dietary fit before booking."
+      "Consider the architectural significance of Notre-Dame Cathedral and Palais Garnier during your exploration.",
+      "Enjoy leisurely strolls through artistic neighborhoods like Montmartre for an immersive cultural experience."
     ]
-  }
+  },
+  "provider_debug": {
+    "provider": "openai",
+    "model": "gpt-4o-mini",
+    "api_mode": "chat_completions",
+    "generation_mode": "native_structured",
+    "structured_request_attempted": true,
+    "structured_output_used": true,
+    "http_status": null,
+    "error_code": null,
+    "exception_type": null,
+    "sanitized_message": null
+  },
+  "initial_budget_normalization": {
+    "provider_estimated_total": 4120.0,
+    "provider_unallocated_budget": 880.0,
+    "computed_estimated_total": 294.0,
+    "computed_unallocated_budget": 4706.0,
+    "changed": true
+  },
+  "budget_normalization": {
+    "provider_estimated_total": 4120.0,
+    "provider_unallocated_budget": 880.0,
+    "computed_estimated_total": 294.0,
+    "computed_unallocated_budget": 4706.0,
+    "changed": true
+  },
+  "initial_verification_normalization": {
+    "original_entries": [
+      "Check museum opening times ahead of your visit.",
+      "Confirm dining reservations prior to arrival."
+    ],
+    "missing_concepts": [
+      "route",
+      "distance",
+      "accessibility",
+      "travel_time"
+    ],
+    "appended_entries": [
+      "Verify routes and transit options.",
+      "Verify distances between planned activities.",
+      "Confirm accessibility requirements and venue access.",
+      "Verify expected travel times."
+    ],
+    "changed": true
+  },
+  "verification_normalization": {
+    "original_entries": [
+      "Check museum opening times ahead of your visit.",
+      "Confirm dining reservations prior to arrival."
+    ],
+    "missing_concepts": [
+      "route",
+      "distance",
+      "accessibility",
+      "travel_time"
+    ],
+    "appended_entries": [
+      "Verify routes and transit options.",
+      "Verify distances between planned activities.",
+      "Confirm accessibility requirements and venue access.",
+      "Verify expected travel times."
+    ],
+    "changed": true
+  },
+  "final_mode": "failed",
+  "error_category": "budget_validation_failed",
+  "validation_errors": [
+    "budget_breakdown: lodging must be included"
+  ],
+  "initial_validation": {
+    "errors": [
+      "budget_breakdown: lodging must be included"
+    ]
+  },
+  "repair_validation": {
+    "errors": []
+  },
+  "repair_attempted": false,
+  "repair_succeeded": false,
+  "structured_output_used": true,
+  "provider_mode": "native_structured",
+  "budget_normalized": true,
+  "verification_normalized": true,
+  "final_plan": null
 }
