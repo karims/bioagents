@@ -531,6 +531,103 @@ def test_budget_normalization_uses_breakdown_as_authority() -> None:
     assert result.plan.unallocated_budget == 2136
 
 
+def test_required_lodging_present_does_not_normalize_category() -> None:
+    result = TravelPlanComposer(MockProvider(json.dumps(_valid_payload())), repair_attempts=0).compose_result(_request(), [])
+
+    assert result.budget_categories_normalized is False
+    assert [item.category for item in result.plan.budget_breakdown].count("lodging") == 1
+
+
+def test_required_lodging_missing_adds_zero_cost_pending_placeholder_before_arithmetic() -> None:
+    payload = _valid_payload(
+        estimated_total=9999,
+        unallocated_budget=0,
+        budget_breakdown=[
+            {"category": "food", "estimated_cost": 600, "notes": "Estimate."},
+            {"category": "local_transport", "estimated_cost": 300, "notes": "Estimate."},
+            {"category": "activities", "estimated_cost": 700, "notes": "Estimate."},
+        ],
+    )
+    provider = _CountingStructuredProvider(payload)
+
+    result = TravelPlanComposer(provider, repair_attempts=1).compose_result(_request(), [])
+
+    lodging = result.plan.budget_breakdown[-1]
+    assert result.mode == "llm_structured"
+    assert result.repair_attempted is False
+    assert provider.calls == 1
+    assert result.budget_categories_normalized is True
+    assert lodging.category == "Lodging"
+    assert lodging.estimated_cost == 0.0
+    assert "requires estimation" in lodging.notes
+    assert result.plan.estimated_total == 1600.0
+    assert result.plan.unallocated_budget == 1400.0
+    assert any("Lodging is included as a pending estimate" in item for item in result.plan.assumptions)
+
+
+def test_lodging_synonym_accommodation_is_recognized() -> None:
+    payload = _valid_payload(
+        budget_breakdown=[
+            {"category": "accommodation", "estimated_cost": 1000, "notes": "Estimate."},
+            {"category": "food", "estimated_cost": 600, "notes": "Estimate."},
+            {"category": "local_transport", "estimated_cost": 300, "notes": "Estimate."},
+            {"category": "activities", "estimated_cost": 700, "notes": "Estimate."},
+        ],
+    )
+
+    result = TravelPlanComposer(MockProvider(json.dumps(payload)), repair_attempts=0).compose_result(_request(), [])
+
+    assert result.budget_categories_normalized is False
+    assert [item.category for item in result.plan.budget_breakdown] == [
+        "accommodation",
+        "food",
+        "local_transport",
+        "activities",
+    ]
+
+
+def test_required_flights_missing_adds_zero_cost_pending_placeholder() -> None:
+    payload = _valid_payload()
+
+    result = TravelPlanComposer(MockProvider(json.dumps(payload)), repair_attempts=1).compose_result(
+        _request(include_flights_in_budget=True),
+        [],
+    )
+
+    flights = result.plan.budget_breakdown[-1]
+    assert result.budget_categories_normalized is True
+    assert flights.category == "Flights"
+    assert flights.estimated_cost == 0.0
+    assert "requires estimation" in flights.notes
+    assert result.plan.estimated_total == 2600.0
+    assert any("Flights are included as a pending estimate" in item for item in result.plan.assumptions)
+
+
+def test_excluded_required_categories_are_not_added() -> None:
+    no_lodging = _valid_payload(
+        budget_breakdown=[
+            {"category": "food", "estimated_cost": 600, "notes": "Estimate."},
+            {"category": "local_transport", "estimated_cost": 300, "notes": "Estimate."},
+            {"category": "activities", "estimated_cost": 700, "notes": "Estimate."},
+        ],
+    )
+    no_flights = _valid_payload()
+
+    lodging_result = TravelPlanComposer(MockProvider(json.dumps(no_lodging)), repair_attempts=0).compose_result(
+        _request(include_lodging_in_budget=False),
+        [],
+    )
+    flights_result = TravelPlanComposer(MockProvider(json.dumps(no_flights)), repair_attempts=0).compose_result(
+        _request(include_flights_in_budget=False),
+        [],
+    )
+
+    assert lodging_result.budget_categories_normalized is False
+    assert "Lodging" not in [item.category for item in lodging_result.plan.budget_breakdown]
+    assert flights_result.budget_categories_normalized is False
+    assert "Flights" not in [item.category for item in flights_result.plan.budget_breakdown]
+
+
 def test_budget_normalization_rounds_and_rejects_duplicates_and_over_budget() -> None:
     rounded = _valid_payload(
         budget_breakdown=[
@@ -909,7 +1006,11 @@ def test_travel_plan_cli_writes_composer_debug_output(monkeypatch, tmp_path) -> 
                                     }
                                 ],
                             }
-                        ], verification_required=["Availability"]),
+                        ], verification_required=["Availability"], budget_breakdown=[
+                            {"category": "food", "estimated_cost": 600, "notes": "Estimate."},
+                            {"category": "local_transport", "estimated_cost": 300, "notes": "Estimate."},
+                            {"category": "activities", "estimated_cost": 700, "notes": "Estimate."},
+                        ]),
                         raw_text=None,
                         mode="json_schema",
                         provider_name="mock",
@@ -942,10 +1043,23 @@ def test_travel_plan_cli_writes_composer_debug_output(monkeypatch, tmp_path) -> 
     assert debug.exists()
     payload = json.loads(debug.read_text())
     assert payload["final_mode"] == "llm_structured"
+    assert "budget_category_normalization" in payload
+    assert payload["budget_category_normalization"] == {
+        "missing_required_categories": ["lodging"],
+        "appended_categories": [
+            {
+                "category": "Lodging",
+                "estimated_cost": 0,
+                "notes": "Lodging cost requires estimation after arrival, departure, and hotel details are confirmed.",
+            }
+        ],
+        "changed": True,
+    }
+    assert payload["budget_categories_normalized"] is True
     assert "budget_normalization" in payload
     assert "verification_normalization" in payload
     assert payload["budget_normalization"]["provider_estimated_total"] == 2600
-    assert payload["budget_normalization"]["computed_estimated_total"] == 2600.0
+    assert payload["budget_normalization"]["computed_estimated_total"] == 1600.0
     assert payload["verification_normalization"]["original_entries"] == ["Availability"]
     assert payload["verification_normalization"]["missing_concepts"] == [
         "route",
@@ -978,6 +1092,11 @@ def test_travel_plan_cli_reports_llm_composer_success(monkeypatch) -> None:
                     _valid_payload(
                         days=1,
                         verification_required=["Availability"],
+                        budget_breakdown=[
+                            {"category": "food", "estimated_cost": 600, "notes": "Estimate."},
+                            {"category": "local_transport", "estimated_cost": 300, "notes": "Estimate."},
+                            {"category": "activities", "estimated_cost": 700, "notes": "Estimate."},
+                        ],
                         itinerary=[
                             {
                                 "day": 1,
@@ -1012,7 +1131,8 @@ def test_travel_plan_cli_reports_llm_composer_success(monkeypatch) -> None:
     assert result.exit_code == 0
     assert "composer_mode=llm_structured" in result.stdout
     assert "composer_provider_mode=" in result.stdout
-    assert "composer_budget_normalized=false" in result.stdout
+    assert "composer_budget_categories_normalized=true" in result.stdout
+    assert "composer_budget_normalized=true" in result.stdout
     assert "composer_verification_normalized=true" in result.stdout
     assert "composer_initial_validation_error_count=0" in result.stdout
     assert "composer_repair_validation_error_count=0" in result.stdout

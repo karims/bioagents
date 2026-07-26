@@ -1,0 +1,542 @@
+{
+  "request": {
+    "destination": "Paris, France",
+    "days": 5,
+    "budget": 5000.0,
+    "currency": "USD",
+    "travelers": 2,
+    "adults": 2,
+    "children": 0,
+    "interests": [
+      "art",
+      "wine",
+      "architecture"
+    ],
+    "origin": "Toronto, Canada",
+    "start_date": null,
+    "trip_style": "leisure",
+    "pace": "balanced",
+    "lodging_preference": "hotel",
+    "local_transport": "public_transit",
+    "airport_transfer": "taxi",
+    "food_preferences": [],
+    "dietary_restrictions": [],
+    "must_see": [],
+    "avoid": [],
+    "accessibility_needs": [],
+    "nightlife": false,
+    "car_rental": false,
+    "include_flights_in_budget": false,
+    "include_lodging_in_budget": true,
+    "arrival_time": null,
+    "departure_time": null,
+    "notes": null
+  },
+  "classified_hypotheses": [
+    {
+      "id": "insight-001",
+      "original_text": "Group activities by general neighborhood or commonly understood proximity, subject to route verification, and leave room for breaks.",
+      "composition_text": "Group activities by general neighborhood or commonly understood proximity, subject to route verification, and leave room for breaks.",
+      "source_agent": "itinerary_planner_agent",
+      "category": "itinerary",
+      "rank": 1,
+      "confidence": 0.6299999999999999,
+      "support": 3,
+      "opposition": 0
+    },
+    {
+      "id": "insight-002",
+      "original_text": "Treat all costs as estimates and reserve part of the budget for lodging, meals, transport, and tickets.",
+      "composition_text": "Treat all costs as estimates and reserve part of the budget for lodging, meals, transport, and tickets.",
+      "source_agent": "budget_optimizer_agent",
+      "category": "budget",
+      "rank": 2,
+      "confidence": 0.6299999999999999,
+      "support": 3,
+      "opposition": 0
+    },
+    {
+      "id": "insight-003",
+      "original_text": "Use the requested local transport style but verify routes, transfer times, and accessibility before travel.",
+      "composition_text": "Use the requested local transport style but verify routes, transfer times, and accessibility before travel.",
+      "source_agent": "transport_planner_agent",
+      "category": "transport",
+      "rank": 3,
+      "confidence": 0.6299999999999999,
+      "support": 3,
+      "opposition": 0
+    },
+    {
+      "id": "insight-004",
+      "original_text": "Choose food experiences near planned activities and verify dietary fit before booking.",
+      "composition_text": "Choose food experiences near planned activities and verify dietary fit before booking.",
+      "source_agent": "food_experience_agent",
+      "category": "food",
+      "rank": 4,
+      "confidence": 0.6299999999999999,
+      "support": 3,
+      "opposition": 0
+    },
+    {
+      "id": "insight-005",
+      "original_text": "Prioritize one destination-specific experience that matches the stated interests and constraints.",
+      "composition_text": "Prioritize one destination-specific experience that matches the stated interests and constraints.",
+      "source_agent": "destination_researcher_agent",
+      "category": "destination",
+      "rank": 5,
+      "confidence": 0.38999999999999996,
+      "support": 3,
+      "opposition": 3
+    }
+  ],
+  "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "schema_version": {
+        "type": "string",
+        "const": "1.0"
+      },
+      "destination": {
+        "type": "string",
+        "const": "Paris, France"
+      },
+      "days": {
+        "type": "integer",
+        "const": 5
+      },
+      "travelers": {
+        "type": "integer",
+        "const": 2
+      },
+      "currency": {
+        "type": "string",
+        "const": "USD"
+      },
+      "requested_budget": {
+        "type": "number",
+        "const": 5000.0
+      },
+      "estimated_total": {
+        "type": "number",
+        "minimum": 0
+      },
+      "unallocated_budget": {
+        "type": "number",
+        "minimum": 0
+      },
+      "summary": {
+        "type": "string",
+        "minLength": 1
+      },
+      "assumptions": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "itinerary": {
+        "type": "array",
+        "minItems": 5,
+        "maxItems": 5,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "day": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "theme": {
+              "type": "string",
+              "minLength": 1
+            },
+            "activities": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "time_of_day": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "activity_type": {
+                    "type": "string",
+                    "enum": [
+                      "architecture",
+                      "attraction",
+                      "entertainment",
+                      "food",
+                      "museum",
+                      "neighborhood",
+                      "other",
+                      "rest",
+                      "shopping",
+                      "transport",
+                      "wine"
+                    ]
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "estimated_cost": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "location_or_area": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "transport_note": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "reservation_note": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "source_insight_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "time_of_day",
+                  "activity_type",
+                  "title",
+                  "description",
+                  "estimated_cost",
+                  "location_or_area",
+                  "transport_note",
+                  "reservation_note",
+                  "source_insight_ids"
+                ]
+              }
+            }
+          },
+          "required": [
+            "day",
+            "theme",
+            "activities"
+          ]
+        }
+      },
+      "budget_breakdown": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "category": {
+              "type": "string",
+              "minLength": 1
+            },
+            "estimated_cost": {
+              "type": "number",
+              "minimum": 0
+            },
+            "notes": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "category",
+            "estimated_cost",
+            "notes"
+          ]
+        }
+      },
+      "local_transport_plan": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "food_recommendations": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "booking_priorities": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "cautions": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "verification_required": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "swarm_insights": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "required": [
+      "schema_version",
+      "destination",
+      "days",
+      "travelers",
+      "currency",
+      "requested_budget",
+      "estimated_total",
+      "unallocated_budget",
+      "summary",
+      "assumptions",
+      "itinerary",
+      "budget_breakdown",
+      "local_transport_plan",
+      "food_recommendations",
+      "booking_priorities",
+      "cautions",
+      "verification_required",
+      "swarm_insights"
+    ]
+  },
+  "final_mode": "deterministic_fallback",
+  "error_category": "provider_unavailable",
+  "validation_errors": [],
+  "initial_validation": {
+    "errors": []
+  },
+  "repair_validation": {
+    "errors": []
+  },
+  "repair_attempted": false,
+  "repair_succeeded": false,
+  "structured_output_used": false,
+  "provider_mode": "none",
+  "budget_categories_normalized": false,
+  "budget_normalized": false,
+  "verification_normalized": false,
+  "final_plan": {
+    "schema_version": "1.0",
+    "destination": "Paris, France",
+    "days": 5,
+    "travelers": 2,
+    "currency": "USD",
+    "requested_budget": 5000.0,
+    "estimated_total": 4750.0,
+    "unallocated_budget": 250.0,
+    "summary": "Deterministic fallback travel plan; use as a structured draft requiring verification.",
+    "assumptions": [
+      "This is deterministic fallback output because LLM composition was unavailable or not allowed.",
+      "All costs are rough estimates represented only in numeric fields.",
+      "Excluded budget categories are not counted in estimated_total."
+    ],
+    "itinerary": [
+      {
+        "day": 1,
+        "theme": "Approximate area exploration",
+        "activities": [
+          {
+            "time_of_day": "flexible",
+            "activity_type": "other",
+            "title": "Prioritize one destination-specific experience that",
+            "description": "Prioritize one destination-specific experience that matches the stated interests and constraints.",
+            "estimated_cost": null,
+            "location_or_area": "Paris, France",
+            "transport_note": "Verify routes, distances, accessibility, and travel times before relying on this sequence.",
+            "reservation_note": "Verify availability before relying on this recommendation.",
+            "source_insight_ids": [
+              "insight-005"
+            ]
+          }
+        ]
+      },
+      {
+        "day": 2,
+        "theme": "Approximate area exploration",
+        "activities": [
+          {
+            "time_of_day": "flexible",
+            "activity_type": "other",
+            "title": "Group activities by general neighborhood or commonly",
+            "description": "Group activities by general neighborhood or commonly understood proximity, subject to route verification, and leave room for breaks.",
+            "estimated_cost": null,
+            "location_or_area": "Paris, France",
+            "transport_note": "Verify routes, distances, accessibility, and travel times before relying on this sequence.",
+            "reservation_note": "Verify availability before relying on this recommendation.",
+            "source_insight_ids": [
+              "insight-001"
+            ]
+          }
+        ]
+      },
+      {
+        "day": 3,
+        "theme": "Flexible independent exploration",
+        "activities": [
+          {
+            "time_of_day": "flexible",
+            "activity_type": "food",
+            "title": "Food experience exploration",
+            "description": "Choose food experiences near planned activities and verify dietary fit before booking.",
+            "estimated_cost": null,
+            "location_or_area": "Paris, France",
+            "transport_note": "Verify routes, distances, accessibility, and travel times.",
+            "reservation_note": "Verify dietary fit and availability.",
+            "source_insight_ids": [
+              "insight-004"
+            ]
+          }
+        ]
+      },
+      {
+        "day": 4,
+        "theme": "Flexible independent exploration",
+        "activities": [
+          {
+            "time_of_day": "flexible",
+            "activity_type": "food",
+            "title": "Food experience exploration",
+            "description": "Choose food experiences near planned activities and verify dietary fit before booking.",
+            "estimated_cost": null,
+            "location_or_area": "Paris, France",
+            "transport_note": "Verify routes, distances, accessibility, and travel times.",
+            "reservation_note": "Verify dietary fit and availability.",
+            "source_insight_ids": [
+              "insight-004"
+            ]
+          }
+        ]
+      },
+      {
+        "day": 5,
+        "theme": "Flexible independent exploration",
+        "activities": [
+          {
+            "time_of_day": "flexible",
+            "activity_type": "food",
+            "title": "Food experience exploration",
+            "description": "Choose food experiences near planned activities and verify dietary fit before booking.",
+            "estimated_cost": null,
+            "location_or_area": "Paris, France",
+            "transport_note": "Verify routes, distances, accessibility, and travel times.",
+            "reservation_note": "Verify dietary fit and availability.",
+            "source_insight_ids": [
+              "insight-004"
+            ]
+          }
+        ]
+      }
+    ],
+    "budget_breakdown": [
+      {
+        "category": "lodging",
+        "estimated_cost": 1750.0,
+        "notes": "Fallback estimate; verify before booking."
+      },
+      {
+        "category": "food",
+        "estimated_cost": 1000.0,
+        "notes": "Fallback estimate; verify before booking."
+      },
+      {
+        "category": "local_transport",
+        "estimated_cost": 500.0,
+        "notes": "Fallback estimate; verify before booking."
+      },
+      {
+        "category": "activities",
+        "estimated_cost": 1000.0,
+        "notes": "Treat all costs as estimates and reserve part of the budget for lodging, meals, transport, and tickets."
+      },
+      {
+        "category": "contingency",
+        "estimated_cost": 500.0,
+        "notes": "Fallback estimate; verify before booking."
+      }
+    ],
+    "local_transport_plan": [
+      "Use the requested local transport preference after verification.",
+      "Group activities using broad neighborhood knowledge, subject to route verification.",
+      "Use the requested local transport style but verify routes, transfer times, and accessibility before travel."
+    ],
+    "food_recommendations": [
+      "Choose food experiences near planned activities and verify dietary fit before booking."
+    ],
+    "booking_priorities": [
+      "Verify lodging, high-demand attractions, restaurants, and transport before committing."
+    ],
+    "cautions": [
+      "This workflow does not make bookings or verify real-time availability.",
+      "Do not rely on approximate area grouping until routes and timing are checked."
+    ],
+    "verification_required": [
+      "Prices",
+      "Opening hours",
+      "Ticket availability",
+      "Restaurant availability",
+      "Transit schedules",
+      "Routes, distances, accessibility, and travel times"
+    ],
+    "swarm_insights": [
+      "Group activities by general neighborhood or commonly understood proximity, subject to route verification, and leave room for breaks.",
+      "Treat all costs as estimates and reserve part of the budget for lodging, meals, transport, and tickets.",
+      "Use the requested local transport style but verify routes, transfer times, and accessibility before travel.",
+      "Choose food experiences near planned activities and verify dietary fit before booking.",
+      "Prioritize one destination-specific experience that matches the stated interests and constraints."
+    ]
+  }
+}

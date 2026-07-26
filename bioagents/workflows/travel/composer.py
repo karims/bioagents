@@ -61,11 +61,32 @@ VERIFICATION_STANDARD_ENTRIES = {
     "accessibility": "Confirm accessibility requirements and venue access.",
     "travel_time": "Verify expected travel times.",
 }
+LODGING_PENDING_NOTE = (
+    "Lodging cost requires estimation after arrival, departure, and hotel details are confirmed."
+)
+FLIGHTS_PENDING_NOTE = (
+    "Flight cost requires estimation after dates and itinerary details are confirmed."
+)
+LODGING_PENDING_NOTICE = (
+    "Lodging is included as a pending estimate and is not reflected in the current estimated total."
+)
+FLIGHTS_PENDING_NOTICE = (
+    "Flights are included as a pending estimate and are not reflected in the current estimated total."
+)
 
 
 @dataclass
 class BudgetNormalizationResult:
     issues: list[ValidationIssue]
+    debug: dict[str, Any]
+
+    @property
+    def changed(self) -> bool:
+        return bool(self.debug["changed"])
+
+
+@dataclass
+class BudgetCategoryNormalizationResult:
     debug: dict[str, Any]
 
     @property
@@ -92,6 +113,7 @@ class TravelCompositionResult:
     repair_succeeded: bool = False
     structured_output_used: bool = False
     provider_mode: str | None = None
+    budget_categories_normalized: bool = False
     budget_normalized: bool = False
     verification_normalized: bool = False
     initial_validation_errors: list[str] = None
@@ -115,6 +137,7 @@ class CompositionError(Exception):
         repair_succeeded: bool = False,
         structured_output_used: bool = False,
         provider_mode: str | None = None,
+        budget_categories_normalized: bool = False,
         budget_normalized: bool = False,
         verification_normalized: bool = False,
         initial_validation_errors: list[str] | None = None,
@@ -127,6 +150,7 @@ class CompositionError(Exception):
         self.repair_succeeded = repair_succeeded
         self.structured_output_used = structured_output_used
         self.provider_mode = provider_mode
+        self.budget_categories_normalized = budget_categories_normalized
         self.budget_normalized = budget_normalized
         self.verification_normalized = verification_normalized
         self.initial_validation_errors = initial_validation_errors or []
@@ -263,7 +287,7 @@ class TravelPlanComposer:
                 first.structured_output_used,
                 provider_mode=first.generation_mode,
             )
-        plan, issues, category, budget_changed, verification_changed = self._plan_and_issues(
+        plan, issues, category, budget_categories_changed, budget_changed, verification_changed = self._plan_and_issues(
             first.parsed,
             request,
             classified,
@@ -276,6 +300,7 @@ class TravelPlanComposer:
                 mode="llm_structured",
                 structured_output_used=first.structured_output_used,
                 provider_mode=first.generation_mode,
+                budget_categories_normalized=budget_categories_changed,
                 budget_normalized=budget_changed,
                 verification_normalized=verification_changed,
                 initial_validation_errors=[],
@@ -294,7 +319,7 @@ class TravelPlanComposer:
                 "structured_output_used": repair.structured_output_used,
                 "provider_debug": repair.provider_debug or self._result_debug(repair),
             }
-            repaired_plan, repaired_issues, repaired_category, repair_budget_changed, repair_verification_changed = self._plan_and_issues(
+            repaired_plan, repaired_issues, repaired_category, repair_budget_categories_changed, repair_budget_changed, repair_verification_changed = self._plan_and_issues(
                 repair.parsed,
                 request,
                 classified,
@@ -310,6 +335,7 @@ class TravelPlanComposer:
                     repair_succeeded=True,
                     structured_output_used=repair.structured_output_used,
                     provider_mode=repair.generation_mode,
+                    budget_categories_normalized=budget_categories_changed or repair_budget_categories_changed,
                     budget_normalized=budget_changed or repair_budget_changed,
                     verification_normalized=verification_changed or repair_verification_changed,
                     initial_validation_errors=initial_validation_errors,
@@ -329,6 +355,7 @@ class TravelPlanComposer:
             first.structured_output_used,
             repair_attempted=self.repair_attempts == 1 and first.parsed is not None and repair_allowed,
             provider_mode=first.generation_mode,
+            budget_categories_normalized=budget_categories_changed,
             budget_normalized=budget_changed,
             verification_normalized=verification_changed,
             initial_validation_errors=initial_validation_errors,
@@ -387,19 +414,23 @@ class TravelPlanComposer:
         request: TravelRequest,
         classified: list[ClassifiedHypothesis],
         phase: str,
-    ) -> tuple[TravelPlan | None, list[ValidationIssue], str | None, bool, bool]:
+    ) -> tuple[TravelPlan | None, list[ValidationIssue], str | None, bool, bool, bool]:
         if payload is None:
-            return None, [ValidationIssue("response", "could not parse JSON object", "invalid_json")], "invalid_json", False, False
+            return None, [ValidationIssue("response", "could not parse JSON object", "invalid_json")], "invalid_json", False, False, False
         try:
             plan = travel_plan_from_dict(payload)
         except ValueError as exc:
-            return None, [ValidationIssue("response", str(exc), "structural_validation_failed")], "structural_validation_failed", False, False
+            return None, [ValidationIssue("response", str(exc), "structural_validation_failed")], "structural_validation_failed", False, False, False
+        category_normalization = self._normalize_required_budget_categories(plan, request)
+        self.debug_data[f"{phase}_budget_category_normalization"] = category_normalization.debug
+        if phase == "initial":
+            self.debug_data["budget_category_normalization"] = category_normalization.debug
         normalization = self._normalize_budget(plan, request)
         self.debug_data[f"{phase}_budget_normalization"] = normalization.debug
         if phase == "initial":
             self.debug_data["budget_normalization"] = normalization.debug
         if normalization.issues:
-            return plan, normalization.issues, dominant_category(normalization.issues), normalization.changed, False
+            return plan, normalization.issues, dominant_category(normalization.issues), category_normalization.changed, normalization.changed, False
         self._soften_transport_notes(plan)
         self._soften_lodging_notes(plan)
         verification_normalization = self._normalize_verification_required(plan)
@@ -408,8 +439,8 @@ class TravelPlanComposer:
             self.debug_data["verification_normalization"] = verification_normalization.debug
         issues = validate_travel_plan(plan, request, classified, strict_llm=True)
         if not issues:
-            return plan, [], None, normalization.changed, verification_normalization.changed
-        return plan, issues, dominant_category(issues), normalization.changed, verification_normalization.changed
+            return plan, [], None, category_normalization.changed, normalization.changed, verification_normalization.changed
+        return plan, issues, dominant_category(issues), category_normalization.changed, normalization.changed, verification_normalization.changed
 
     def _normalize_budget(self, plan: TravelPlan, request: TravelRequest) -> BudgetNormalizationResult:
         provider_estimated_total = plan.estimated_total
@@ -448,13 +479,51 @@ class TravelPlanComposer:
         }
         return BudgetNormalizationResult(issues=issues, debug=debug)
 
+    def _normalize_required_budget_categories(
+        self,
+        plan: TravelPlan,
+        request: TravelRequest,
+    ) -> BudgetCategoryNormalizationResult:
+        categories = {
+            self._normalized_budget_category(item.category)
+            for item in plan.budget_breakdown
+            if self._normalized_budget_category(item.category)
+        }
+        missing: list[str] = []
+        appended: list[dict[str, Any]] = []
+        if request.include_lodging_in_budget and "lodging" not in categories:
+            item = BudgetItem("Lodging", 0, LODGING_PENDING_NOTE)
+            plan.budget_breakdown.append(item)
+            self._append_once(plan.assumptions, LODGING_PENDING_NOTICE)
+            missing.append("lodging")
+            appended.append(asdict(item))
+        if request.include_flights_in_budget and "flights" not in categories:
+            item = BudgetItem("Flights", 0, FLIGHTS_PENDING_NOTE)
+            plan.budget_breakdown.append(item)
+            self._append_once(plan.assumptions, FLIGHTS_PENDING_NOTICE)
+            missing.append("flights")
+            appended.append(asdict(item))
+        return BudgetCategoryNormalizationResult(
+            {
+                "missing_required_categories": missing,
+                "appended_categories": appended,
+                "changed": bool(appended),
+            }
+        )
+
+    def _append_once(self, items: list[str], value: str) -> None:
+        if value not in items:
+            items.append(value)
+
     def _normalized_budget_category(self, category: str) -> str:
         key = " ".join(category.lower().replace("_", " ").split())
         synonyms = {
             "hotel": "lodging",
             "accommodation": "lodging",
+            "accommodations": "lodging",
             "flight": "flights",
             "airfare": "flights",
+            "air travel": "flights",
             "transport": "local transport",
             "transportation": "local transport",
             "dining": "food",
@@ -544,6 +613,7 @@ class TravelPlanComposer:
         structured_output_used: bool,
         repair_attempted: bool = False,
         provider_mode: str | None = None,
+        budget_categories_normalized: bool = False,
         budget_normalized: bool = False,
         verification_normalized: bool = False,
         initial_validation_errors: list[str] | None = None,
@@ -558,6 +628,7 @@ class TravelPlanComposer:
             validation_errors,
             repair_attempted,
             provider_mode,
+            budget_categories_normalized,
             budget_normalized,
             verification_normalized,
             initial_validation_errors,
@@ -571,6 +642,7 @@ class TravelPlanComposer:
                 repair_attempted=repair_attempted,
                 structured_output_used=structured_output_used,
                 provider_mode=provider_mode,
+                budget_categories_normalized=budget_categories_normalized,
                 budget_normalized=budget_normalized,
                 verification_normalized=verification_normalized,
                 initial_validation_errors=initial_validation_errors or [],
@@ -588,6 +660,7 @@ class TravelPlanComposer:
         validation_errors: list[str] | None = None,
         repair_attempted: bool = False,
         provider_mode: str | None = None,
+        budget_categories_normalized: bool = False,
         budget_normalized: bool = False,
         verification_normalized: bool = False,
         initial_validation_errors: list[str] | None = None,
@@ -603,6 +676,7 @@ class TravelPlanComposer:
                 repair_succeeded=False,
                 structured_output_used=structured_output_used,
                 provider_mode=provider_mode,
+                budget_categories_normalized=budget_categories_normalized,
                 budget_normalized=budget_normalized,
                 verification_normalized=verification_normalized,
                 initial_validation_errors=initial_validation_errors or [],
@@ -617,6 +691,7 @@ class TravelPlanComposer:
             repair_succeeded=False,
             structured_output_used=structured_output_used,
             provider_mode=provider_mode,
+            budget_categories_normalized=budget_categories_normalized,
             budget_normalized=budget_normalized,
             verification_normalized=verification_normalized,
             initial_validation_errors=initial_validation_errors or [],
@@ -871,6 +946,7 @@ class TravelPlanComposer:
             "repair_succeeded": result.repair_succeeded,
             "structured_output_used": result.structured_output_used,
             "provider_mode": result.provider_mode,
+            "budget_categories_normalized": result.budget_categories_normalized,
             "budget_normalized": result.budget_normalized,
             "verification_normalized": result.verification_normalized,
             "final_plan": travel_plan_to_dict(result.plan) if result.plan is not None else None,

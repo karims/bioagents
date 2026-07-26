@@ -312,8 +312,10 @@ def _normalize(text: str) -> str:
     synonyms = {
         "hotel": "lodging",
         "accommodation": "lodging",
+        "accommodations": "lodging",
         "flight": "flights",
         "airfare": "flights",
+        "air travel": "flights",
         "transport": "local transport",
         "transportation": "local transport",
         "dining": "food",
