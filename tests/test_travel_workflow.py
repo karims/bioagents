@@ -358,6 +358,8 @@ def test_invalid_first_and_invalid_repair_fail_once() -> None:
 
     assert exc.value.category == "repair_failed"
     assert exc.value.repair_attempted is True
+    assert exc.value.initial_validation_errors
+    assert exc.value.repair_validation_errors
 
 
 def test_repair_attempts_zero_disables_repair() -> None:
@@ -427,7 +429,7 @@ def test_composer_fails_malformed_or_missing_structure() -> None:
     with pytest.raises(CompositionError, match="invalid_json"):
         TravelPlanComposer(MockProvider("{bad json"), repair_attempts=0).compose_result(_request(), [])
 
-    with pytest.raises(CompositionError, match="schema_validation_failed"):
+    with pytest.raises(CompositionError, match="structural_validation_failed"):
         TravelPlanComposer(
             MockProvider(json.dumps({"destination": "Paris"})),
             repair_attempts=0,
@@ -436,7 +438,7 @@ def test_composer_fails_malformed_or_missing_structure() -> None:
     bad_activity = _valid_payload(
         itinerary=[{"day": 1, "theme": "Bad", "activities": [{"title": "Missing fields"}]}]
     )
-    with pytest.raises(CompositionError, match="schema_validation_failed"):
+    with pytest.raises(CompositionError, match="structural_validation_failed"):
         TravelPlanComposer(
             MockProvider(json.dumps(bad_activity)),
             repair_attempts=0,
@@ -453,14 +455,47 @@ def test_currency_validation_rejects_foreign_currency_markers() -> None:
     assert ok.compose_result(_request(), []).mode == "llm_structured"
 
 
+def test_requested_currency_prose_is_allowed_when_consistent() -> None:
+    payload = _valid_payload(
+        summary="Estimated total expenditure is 2600 USD.",
+        assumptions=["The plan remains within the requested budget in USD.", "A daily food estimate may vary."],
+    )
+
+    result = TravelPlanComposer(MockProvider(json.dumps(payload)), repair_attempts=0).compose_result(_request(), [])
+
+    assert result.mode == "llm_structured"
+
+
+def test_requested_currency_symbol_is_allowed_when_consistent() -> None:
+    payload = _valid_payload(summary="Estimated total expenditure is $2600.")
+
+    result = TravelPlanComposer(MockProvider(json.dumps(payload)), repair_attempts=0).compose_result(_request(), [])
+
+    assert result.mode == "llm_structured"
+
+
+def test_conversion_language_and_contradictory_total_fail() -> None:
+    conversion = _valid_payload(summary="Estimated total is 2600 USD converted from euros.")
+    contradictory = _valid_payload(summary="Estimated total expenditure is 1000 USD.")
+
+    with pytest.raises(CompositionError, match="currency_validation_failed"):
+        TravelPlanComposer(MockProvider(json.dumps(conversion)), repair_attempts=0).compose_result(_request(), [])
+    with pytest.raises(CompositionError, match="currency_validation_failed"):
+        TravelPlanComposer(MockProvider(json.dumps(contradictory)), repair_attempts=0).compose_result(_request(), [])
+
+
 def test_budget_validation_rules() -> None:
     over_budget = _valid_payload(estimated_total=3100)
-    with pytest.raises(CompositionError, match="budget_validation_failed"):
-        TravelPlanComposer(MockProvider(json.dumps(over_budget)), repair_attempts=0).compose_result(_request(), [])
+    normalized = TravelPlanComposer(MockProvider(json.dumps(over_budget)), repair_attempts=0).compose_result(_request(), [])
+    assert normalized.plan.estimated_total == 2600
+    assert normalized.plan.unallocated_budget == 400
+    assert normalized.budget_normalized is True
 
     mismatched = _valid_payload(estimated_total=2500)
-    with pytest.raises(CompositionError, match="budget_validation_failed"):
-        TravelPlanComposer(MockProvider(json.dumps(mismatched)), repair_attempts=0).compose_result(_request(), [])
+    result = TravelPlanComposer(MockProvider(json.dumps(mismatched)), repair_attempts=0).compose_result(_request(), [])
+    assert result.plan.estimated_total == 2600
+    assert result.plan.unallocated_budget == 400
+    assert result.budget_normalized is True
 
     negative = _valid_payload(
         budget_breakdown=[
@@ -470,6 +505,63 @@ def test_budget_validation_rules() -> None:
     )
     with pytest.raises(CompositionError, match="budget_validation_failed"):
         TravelPlanComposer(MockProvider(json.dumps(negative)), repair_attempts=0).compose_result(_request(), [])
+
+
+def test_budget_normalization_uses_breakdown_as_authority() -> None:
+    payload = _valid_payload(
+        estimated_total=4730,
+        unallocated_budget=270,
+        requested_budget=5000,
+        budget_breakdown=[
+            {"category": "Lodging", "estimated_cost": 1600, "notes": "Estimate."},
+            {"category": "Food", "estimated_cost": 500, "notes": "Estimate."},
+            {"category": "Transport", "estimated_cost": 500, "notes": "Estimate."},
+            {"category": "Attractions", "estimated_cost": 144, "notes": "Estimate."},
+            {"category": "Wine Tasting", "estimated_cost": 120, "notes": "Estimate."},
+        ],
+    )
+    request = _request(days=3, budget=5000)
+
+    result = TravelPlanComposer(MockProvider(json.dumps(payload)), repair_attempts=1).compose_result(request, [])
+
+    assert result.mode == "llm_structured"
+    assert result.repair_attempted is False
+    assert result.budget_normalized is True
+    assert result.plan.estimated_total == 2864
+    assert result.plan.unallocated_budget == 2136
+
+
+def test_budget_normalization_rounds_and_rejects_duplicates_and_over_budget() -> None:
+    rounded = _valid_payload(
+        budget_breakdown=[
+            {"category": "lodging", "estimated_cost": 1000.005, "notes": "Estimate."},
+            {"category": "food", "estimated_cost": 599.994, "notes": "Estimate."},
+            {"category": "transport", "estimated_cost": 300, "notes": "Estimate."},
+            {"category": "activities", "estimated_cost": 700, "notes": "Estimate."},
+        ],
+    )
+    result = TravelPlanComposer(MockProvider(json.dumps(rounded)), repair_attempts=0).compose_result(_request(), [])
+    assert [item.estimated_cost for item in result.plan.budget_breakdown] == [1000.01, 599.99, 300.0, 700.0]
+    assert result.plan.estimated_total == 2600.0
+
+    duplicate = _valid_payload(
+        budget_breakdown=[
+            {"category": "lodging", "estimated_cost": 1000, "notes": "Estimate."},
+            {"category": "hotel", "estimated_cost": 1000, "notes": "Estimate."},
+            {"category": "food", "estimated_cost": 600, "notes": "Estimate."},
+        ],
+    )
+    with pytest.raises(CompositionError, match="budget_validation_failed"):
+        TravelPlanComposer(MockProvider(json.dumps(duplicate)), repair_attempts=1).compose_result(_request(), [])
+
+    over_budget = _valid_payload(
+        budget_breakdown=[
+            {"category": "lodging", "estimated_cost": 2500, "notes": "Estimate."},
+            {"category": "food", "estimated_cost": 1000, "notes": "Estimate."},
+        ],
+    )
+    with pytest.raises(CompositionError, match="budget_validation_failed"):
+        TravelPlanComposer(MockProvider(json.dumps(over_budget)), repair_attempts=1).compose_result(_request(), [])
 
 
 def test_budget_inclusion_flags_are_respected() -> None:
@@ -492,6 +584,40 @@ def test_budget_inclusion_flags_are_respected() -> None:
     no_lodging_request = _request(include_lodging_in_budget=False)
     with pytest.raises(CompositionError, match="budget_validation_failed"):
         TravelPlanComposer(MockProvider(json.dumps(lodging_payload)), repair_attempts=0).compose_result(no_lodging_request, [])
+
+
+def test_budget_category_synonyms_are_respected() -> None:
+    lodging_synonym = _valid_payload(
+        budget_breakdown=[
+            {"category": "hotel", "estimated_cost": 1000, "notes": "Estimate."},
+            {"category": "dining", "estimated_cost": 600, "notes": "Estimate."},
+            {"category": "transportation", "estimated_cost": 300, "notes": "Estimate."},
+            {"category": "attractions", "estimated_cost": 700, "notes": "Estimate."},
+        ]
+    )
+    assert TravelPlanComposer(MockProvider(json.dumps(lodging_synonym)), repair_attempts=0).compose_result(_request(), []).mode == "llm_structured"
+
+    flight_synonym = _valid_payload(
+        budget_breakdown=[
+            {"category": "hotel", "estimated_cost": 1000, "notes": "Estimate."},
+            {"category": "airfare", "estimated_cost": 500, "notes": "Estimate."},
+            {"category": "dining", "estimated_cost": 500, "notes": "Estimate."},
+            {"category": "attractions", "estimated_cost": 500, "notes": "Estimate."},
+        ]
+    )
+    assert TravelPlanComposer(MockProvider(json.dumps(flight_synonym)), repair_attempts=0).compose_result(
+        _request(include_flights_in_budget=True),
+        [],
+    ).mode == "llm_structured"
+
+    excluded_flight = _valid_payload(
+        budget_breakdown=[
+            {"category": "airfare", "estimated_cost": 500, "notes": "Estimate."},
+            {"category": "hotel", "estimated_cost": 1000, "notes": "Estimate."},
+        ]
+    )
+    with pytest.raises(CompositionError, match="budget_validation_failed"):
+        TravelPlanComposer(MockProvider(json.dumps(excluded_flight)), repair_attempts=0).compose_result(_request(), [])
 
 
 def test_deterministic_fallback_classifies_insights_and_balances_budget() -> None:
@@ -543,7 +669,7 @@ def test_semantic_validation_rejects_placeholders_and_route_claims() -> None:
             {"day": 3, "theme": "Day", "activities": []},
         ],
     )
-    with pytest.raises(CompositionError, match="schema_validation_failed"):
+    with pytest.raises(CompositionError, match="structural_validation_failed"):
         TravelPlanComposer(MockProvider(json.dumps(placeholder)), repair_attempts=0).compose_result(_request(), [])
 
     route_claim = _valid_payload(summary="This is the optimal route.")
@@ -564,6 +690,53 @@ def test_route_claims_are_absent_from_prompts_and_fallback_output() -> None:
     for phrase in ["minimizes travel", "optimal route", "shortest route", "most efficient route"]:
         assert phrase not in text
     assert "Routes, distances, accessibility, and travel times" in plan.verification_required
+
+
+def test_route_verification_can_be_split_across_entries() -> None:
+    payload = _valid_payload(
+        verification_required=[
+            "Check public transport routes.",
+            "Assess distances between activities.",
+            "Confirm accessibility at venues.",
+            "Verify expected travel times.",
+        ]
+    )
+
+    assert TravelPlanComposer(MockProvider(json.dumps(payload)), repair_attempts=0).compose_result(_request(), []).mode == "llm_structured"
+
+
+def test_route_verification_synonyms_and_missing_concepts() -> None:
+    synonyms = _valid_payload(
+        verification_required=[
+            "Review routing options.",
+            "Confirm distance assumptions.",
+            "Check accessible venue details.",
+            "Verify transit duration.",
+        ]
+    )
+    assert TravelPlanComposer(MockProvider(json.dumps(synonyms)), repair_attempts=0).compose_result(_request(), []).mode == "llm_structured"
+
+    missing_distance = _valid_payload(
+        verification_required=[
+            "Check public transport routes.",
+            "Confirm accessibility at venues.",
+            "Verify expected travel times.",
+        ]
+    )
+    with pytest.raises(CompositionError) as exc:
+        TravelPlanComposer(MockProvider(json.dumps(missing_distance)), repair_attempts=0).compose_result(_request(), [])
+    assert "verification_required: missing semantic coverage for distance" in exc.value.validation_errors
+
+    missing_time = _valid_payload(
+        verification_required=[
+            "Check public transport routes.",
+            "Assess distances between activities.",
+            "Confirm accessibility at venues.",
+        ]
+    )
+    with pytest.raises(CompositionError) as exc:
+        TravelPlanComposer(MockProvider(json.dumps(missing_time)), repair_attempts=0).compose_result(_request(), [])
+    assert "verification_required: missing semantic coverage for travel times" in exc.value.validation_errors
 
 
 def test_generic_run_supports_travel_demo() -> None:
@@ -711,6 +884,11 @@ def test_travel_plan_cli_writes_composer_debug_output(monkeypatch, tmp_path) -> 
     assert debug.exists()
     payload = json.loads(debug.read_text())
     assert payload["final_mode"] == "llm_structured"
+    assert "budget_normalization" in payload
+    assert payload["budget_normalization"]["provider_estimated_total"] == 2600
+    assert payload["budget_normalization"]["computed_estimated_total"] == 2600.0
+    assert payload["initial_validation"]["errors"] == []
+    assert payload["repair_validation"]["errors"] == []
     assert "api_key" not in json.dumps(payload).lower()
 
 
@@ -759,6 +937,9 @@ def test_travel_plan_cli_reports_llm_composer_success(monkeypatch) -> None:
     assert result.exit_code == 0
     assert "composer_mode=llm_structured" in result.stdout
     assert "composer_provider_mode=" in result.stdout
+    assert "composer_budget_normalized=false" in result.stdout
+    assert "composer_initial_validation_error_count=0" in result.stdout
+    assert "composer_repair_validation_error_count=0" in result.stdout
 
 
 def test_hypothesis_sanitization_preserves_original_and_cleans_prices() -> None:

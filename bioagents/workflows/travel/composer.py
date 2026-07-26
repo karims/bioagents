@@ -53,6 +53,17 @@ BOTH_LODGING_AND_FLIGHTS_WEIGHTS = {
     "unallocated": Decimal("0.05"),
 }
 FLIGHT_WEIGHT_WHEN_ADDED = Decimal("0.30")
+CENT = Decimal("0.01")
+
+
+@dataclass
+class BudgetNormalizationResult:
+    issues: list[ValidationIssue]
+    debug: dict[str, Any]
+
+    @property
+    def changed(self) -> bool:
+        return bool(self.debug["changed"])
 
 
 @dataclass
@@ -65,10 +76,17 @@ class TravelCompositionResult:
     repair_succeeded: bool = False
     structured_output_used: bool = False
     provider_mode: str | None = None
+    budget_normalized: bool = False
+    initial_validation_errors: list[str] = None
+    repair_validation_errors: list[str] = None
 
     def __post_init__(self) -> None:
         if self.validation_errors is None:
             self.validation_errors = []
+        if self.initial_validation_errors is None:
+            self.initial_validation_errors = []
+        if self.repair_validation_errors is None:
+            self.repair_validation_errors = []
 
 
 class CompositionError(Exception):
@@ -80,6 +98,9 @@ class CompositionError(Exception):
         repair_succeeded: bool = False,
         structured_output_used: bool = False,
         provider_mode: str | None = None,
+        budget_normalized: bool = False,
+        initial_validation_errors: list[str] | None = None,
+        repair_validation_errors: list[str] | None = None,
     ):
         super().__init__(category)
         self.category = category
@@ -88,6 +109,9 @@ class CompositionError(Exception):
         self.repair_succeeded = repair_succeeded
         self.structured_output_used = structured_output_used
         self.provider_mode = provider_mode
+        self.budget_normalized = budget_normalized
+        self.initial_validation_errors = initial_validation_errors or []
+        self.repair_validation_errors = repair_validation_errors or []
 
 
 class TravelPlanComposer:
@@ -220,19 +244,23 @@ class TravelPlanComposer:
                 first.structured_output_used,
                 provider_mode=first.generation_mode,
             )
-        plan, issues, category = self._plan_and_issues(first.parsed, request, classified)
+        plan, issues, category, budget_changed = self._plan_and_issues(first.parsed, request, classified, "initial")
+        initial_validation_errors = [issue.format() for issue in issues]
         if plan is not None and not issues:
             result = TravelCompositionResult(
                 plan=plan,
                 mode="llm_structured",
                 structured_output_used=first.structured_output_used,
                 provider_mode=first.generation_mode,
+                budget_normalized=budget_changed,
+                initial_validation_errors=[],
             )
             self._write_debug(result)
             return result
 
-        validation_errors = [issue.format() for issue in issues]
-        if self.repair_attempts == 1 and first.parsed is not None:
+        validation_errors = initial_validation_errors
+        repair_allowed = category in {"semantic_validation_failed", "currency_validation_failed"}
+        if self.repair_attempts == 1 and first.parsed is not None and repair_allowed:
             repair = self._repair(request, classified, schema, first.parsed, validation_errors)
             self.debug_data["repair_response"] = {
                 "raw_text": repair.raw_text,
@@ -241,11 +269,13 @@ class TravelPlanComposer:
                 "structured_output_used": repair.structured_output_used,
                 "provider_debug": repair.provider_debug or self._result_debug(repair),
             }
-            repaired_plan, repaired_issues, repaired_category = self._plan_and_issues(
+            repaired_plan, repaired_issues, repaired_category, repair_budget_changed = self._plan_and_issues(
                 repair.parsed,
                 request,
                 classified,
+                "repair",
             )
+            repair_validation_errors = [issue.format() for issue in repaired_issues]
             if repaired_plan is not None and not repaired_issues:
                 result = TravelCompositionResult(
                     plan=repaired_plan,
@@ -255,10 +285,13 @@ class TravelPlanComposer:
                     repair_succeeded=True,
                     structured_output_used=repair.structured_output_used,
                     provider_mode=repair.generation_mode,
+                    budget_normalized=budget_changed or repair_budget_changed,
+                    initial_validation_errors=initial_validation_errors,
+                    repair_validation_errors=[],
                 )
                 self._write_debug(result)
                 return result
-            validation_errors = [issue.format() for issue in repaired_issues] or validation_errors
+            validation_errors = repair_validation_errors or validation_errors
             category = "repair_failed"
 
         return self._handle_failure(
@@ -268,8 +301,11 @@ class TravelPlanComposer:
             validation_errors,
             allow_fallback,
             first.structured_output_used,
-            repair_attempted=self.repair_attempts == 1 and first.parsed is not None,
+            repair_attempted=self.repair_attempts == 1 and first.parsed is not None and repair_allowed,
             provider_mode=first.generation_mode,
+            budget_normalized=budget_changed,
+            initial_validation_errors=initial_validation_errors,
+            repair_validation_errors=validation_errors if category == "repair_failed" else [],
         )
 
     def _generate(
@@ -323,17 +359,79 @@ class TravelPlanComposer:
         payload: dict | None,
         request: TravelRequest,
         classified: list[ClassifiedHypothesis],
-    ) -> tuple[TravelPlan | None, list[ValidationIssue], str | None]:
+        phase: str,
+    ) -> tuple[TravelPlan | None, list[ValidationIssue], str | None, bool]:
         if payload is None:
-            return None, [ValidationIssue("response", "could not parse JSON object", "invalid_json")], "invalid_json"
+            return None, [ValidationIssue("response", "could not parse JSON object", "invalid_json")], "invalid_json", False
         try:
             plan = travel_plan_from_dict(payload)
         except ValueError as exc:
-            return None, [ValidationIssue("response", str(exc), "schema_validation_failed")], "schema_validation_failed"
+            return None, [ValidationIssue("response", str(exc), "structural_validation_failed")], "structural_validation_failed", False
+        normalization = self._normalize_budget(plan, request)
+        self.debug_data[f"{phase}_budget_normalization"] = normalization.debug
+        if phase == "initial":
+            self.debug_data["budget_normalization"] = normalization.debug
+        if normalization.issues:
+            return plan, normalization.issues, dominant_category(normalization.issues), normalization.changed
         issues = validate_travel_plan(plan, request, classified, strict_llm=True)
         if not issues:
-            return plan, [], None
-        return plan, issues, dominant_category(issues)
+            return plan, [], None, normalization.changed
+        return plan, issues, dominant_category(issues), normalization.changed
+
+    def _normalize_budget(self, plan: TravelPlan, request: TravelRequest) -> BudgetNormalizationResult:
+        provider_estimated_total = plan.estimated_total
+        provider_unallocated_budget = plan.unallocated_budget
+        issues: list[ValidationIssue] = []
+        categories: set[str] = set()
+        total = Decimal("0.00")
+        for index, item in enumerate(plan.budget_breakdown):
+            category = self._normalized_budget_category(item.category)
+            if not category:
+                issues.append(ValidationIssue(f"budget_breakdown[{index}].category", "category is required", "budget_validation_failed"))
+            elif category in categories:
+                issues.append(ValidationIssue("budget_breakdown", f"duplicate category {item.category}", "budget_validation_failed"))
+            categories.add(category)
+            amount = Decimal(str(item.estimated_cost)).quantize(CENT, rounding=ROUND_HALF_UP)
+            if amount < 0:
+                issues.append(ValidationIssue(f"budget_breakdown[{index}].estimated_cost", "budget item cost must not be negative", "budget_validation_failed"))
+            item.estimated_cost = float(amount)
+            total += amount
+        computed_unallocated = (Decimal(str(request.budget)).quantize(CENT) - total).quantize(CENT, rounding=ROUND_HALF_UP)
+        if total > Decimal(str(request.budget)).quantize(CENT):
+            issues.append(ValidationIssue("estimated_total", "must not exceed requested budget", "budget_validation_failed"))
+        if computed_unallocated < 0:
+            issues.append(ValidationIssue("unallocated_budget", "must not be negative", "budget_validation_failed"))
+        plan.estimated_total = float(total)
+        plan.unallocated_budget = float(computed_unallocated)
+        debug = {
+            "provider_estimated_total": provider_estimated_total,
+            "provider_unallocated_budget": provider_unallocated_budget,
+            "computed_estimated_total": plan.estimated_total,
+            "computed_unallocated_budget": plan.unallocated_budget,
+            "changed": (
+                Decimal(str(provider_estimated_total)).quantize(CENT, rounding=ROUND_HALF_UP) != total
+                or Decimal(str(provider_unallocated_budget)).quantize(CENT, rounding=ROUND_HALF_UP) != computed_unallocated
+            ),
+        }
+        return BudgetNormalizationResult(issues=issues, debug=debug)
+
+    def _normalized_budget_category(self, category: str) -> str:
+        key = " ".join(category.lower().replace("_", " ").split())
+        synonyms = {
+            "hotel": "lodging",
+            "accommodation": "lodging",
+            "flight": "flights",
+            "airfare": "flights",
+            "transport": "local transport",
+            "transportation": "local transport",
+            "dining": "food",
+            "meals": "food",
+            "meal": "food",
+            "activity": "activities",
+            "attractions": "activities",
+            "attraction": "activities",
+        }
+        return synonyms.get(key, key)
 
     def _handle_failure(
         self,
@@ -345,6 +443,9 @@ class TravelPlanComposer:
         structured_output_used: bool,
         repair_attempted: bool = False,
         provider_mode: str | None = None,
+        budget_normalized: bool = False,
+        initial_validation_errors: list[str] | None = None,
+        repair_validation_errors: list[str] | None = None,
     ) -> TravelCompositionResult:
         result = self._failure_or_fallback(
             request,
@@ -355,6 +456,9 @@ class TravelPlanComposer:
             validation_errors,
             repair_attempted,
             provider_mode,
+            budget_normalized,
+            initial_validation_errors,
+            repair_validation_errors,
         )
         self._write_debug(result)
         if result.mode == "failed":
@@ -364,6 +468,9 @@ class TravelPlanComposer:
                 repair_attempted=repair_attempted,
                 structured_output_used=structured_output_used,
                 provider_mode=provider_mode,
+                budget_normalized=budget_normalized,
+                initial_validation_errors=initial_validation_errors or [],
+                repair_validation_errors=repair_validation_errors or [],
             )
         return result
 
@@ -377,6 +484,9 @@ class TravelPlanComposer:
         validation_errors: list[str] | None = None,
         repair_attempted: bool = False,
         provider_mode: str | None = None,
+        budget_normalized: bool = False,
+        initial_validation_errors: list[str] | None = None,
+        repair_validation_errors: list[str] | None = None,
     ) -> TravelCompositionResult:
         if allow_fallback:
             return TravelCompositionResult(
@@ -388,6 +498,9 @@ class TravelPlanComposer:
                 repair_succeeded=False,
                 structured_output_used=structured_output_used,
                 provider_mode=provider_mode,
+                budget_normalized=budget_normalized,
+                initial_validation_errors=initial_validation_errors or [],
+                repair_validation_errors=repair_validation_errors or [],
             )
         return TravelCompositionResult(
             plan=None,
@@ -398,6 +511,9 @@ class TravelPlanComposer:
             repair_succeeded=False,
             structured_output_used=structured_output_used,
             provider_mode=provider_mode,
+            budget_normalized=budget_normalized,
+            initial_validation_errors=initial_validation_errors or [],
+            repair_validation_errors=repair_validation_errors or [],
         )
 
     def _prompt(
@@ -413,9 +529,10 @@ class TravelPlanComposer:
             "Destination and itinerary insights may influence activities. Food insights may influence food activities and food_recommendations. "
             "Transport insights belong in transport fields or actual day 1/final-day transfer activities. Budget insights belong in budget_breakdown. "
             "Feasibility insights belong in assumptions, cautions, corrections, or rejected-plan guidance.\n"
-            "All monetary amounts must be numeric fields only. Do not put currency symbols, currency codes, or monetary literals in prose fields. "
-            f"The global currency is {request.currency}; do not convert or mention alternative currencies. "
-            "Calculate budget_breakdown, estimated_total, and unallocated_budget before responding.\n"
+            "Use numeric fields for authoritative monetary amounts. "
+            f"The global currency is {request.currency}; requested-currency prose is allowed only when consistent with numeric fields. "
+            "Do not convert or mention alternative currencies. "
+            "The application normalizes estimated_total and unallocated_budget from budget_breakdown.\n"
             "Do not make route-optimization, precise timing, verified-proximity, booking, live-price, or live-availability claims. "
             "Use approximate area grouping language and include route verification.\n"
             f"Request:\n{format_travel_request(request)}\n"
@@ -433,7 +550,13 @@ class TravelPlanComposer:
     ) -> str:
         return (
             "Repair the invalid travel plan by returning a complete corrected JSON object. "
-            "Do not explain the repair. Do not omit required fields. Use the same schema exactly.\n"
+            "Do not explain the repair. Do not omit required fields. Use the same schema exactly. "
+            "Do not change destination, days, travelers, currency, requested_budget, or other request constants. "
+            "Do not invent a new estimated_total; budget totals are normalized by the application from budget_breakdown. "
+            "Preserve the existing budget_breakdown unless a listed semantic error requires changing categories. "
+            "Fix only the listed semantic errors. Do not reintroduce foreign currencies. "
+            "Ensure route, distance, accessibility, and travel-time verification concepts are covered. "
+            "Preserve valid itinerary content where possible.\n"
             f"Request:\n{format_travel_request(request)}\n"
             f"Validation errors:\n{json.dumps(validation_errors or [], indent=2)}\n"
             f"Invalid object:\n{json.dumps(invalid_payload or {}, indent=2)}\n"
@@ -635,10 +758,13 @@ class TravelPlanComposer:
             "final_mode": result.mode,
             "error_category": result.error_category,
             "validation_errors": result.validation_errors,
+            "initial_validation": {"errors": result.initial_validation_errors},
+            "repair_validation": {"errors": result.repair_validation_errors},
             "repair_attempted": result.repair_attempted,
             "repair_succeeded": result.repair_succeeded,
             "structured_output_used": result.structured_output_used,
             "provider_mode": result.provider_mode,
+            "budget_normalized": result.budget_normalized,
             "final_plan": travel_plan_to_dict(result.plan) if result.plan is not None else None,
         }
         self.debug_output.parent.mkdir(parents=True, exist_ok=True)

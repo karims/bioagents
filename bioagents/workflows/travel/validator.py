@@ -32,6 +32,22 @@ MONEY_PATTERN = re.compile(
     r"[$€£¥]|\b(?:USD|EUR|GBP|CAD|JPY)\b|\b\d+(?:[.,]\d+)?\s*(?:USD|EUR|GBP|CAD|JPY)\b",
     re.IGNORECASE,
 )
+CURRENCY_SYMBOLS = {
+    "USD": "$",
+    "CAD": "$",
+    "EUR": "€",
+    "GBP": "£",
+    "JPY": "¥",
+}
+CURRENCY_CODES = {"USD", "EUR", "GBP", "CAD", "JPY"}
+CONVERSION_PATTERN = re.compile(r"\b(converted|conversion|convert)\b|\bfrom\s+(?:euros?|pounds?|yen|cad|usd|eur|gbp|jpy)\b", re.IGNORECASE)
+REQUESTED_AMOUNT_PATTERN = re.compile(
+    r"(?:[$€£¥]\s*(\d+(?:[.,]\d+)?)|(\d+(?:[.,]\d+)?)\s*(USD|EUR|GBP|CAD|JPY)\b)",
+    re.IGNORECASE,
+)
+TOTAL_CLAIM_PATTERN = re.compile(r"\b(?:estimated\s+)?(?:total|expenditure|overall|trip)\b", re.IGNORECASE)
+MONETARY_CONTRADICTION_TOLERANCE_RATIO = 0.05
+MONETARY_CONTRADICTION_TOLERANCE_ABSOLUTE = 50.0
 
 
 @dataclass
@@ -136,9 +152,6 @@ def _validate_budget(plan: TravelPlan, request: TravelRequest, issues: list[Vali
         issues.append(_issue("budget_breakdown", "flights must be included", "budget_validation_failed"))
     if not request.include_flights_in_budget and "flights" in categories:
         issues.append(_issue("budget_breakdown", "flights must not be counted", "budget_validation_failed"))
-    total = round(total, 2)
-    if abs(total - plan.estimated_total) > 0.01:
-        issues.append(_issue("budget_breakdown", f"sum {total:.2f} does not equal estimated_total {plan.estimated_total:.2f}", "budget_validation_failed"))
     if plan.estimated_total > request.budget:
         issues.append(_issue("estimated_total", "must not exceed requested budget", "budget_validation_failed"))
     if plan.unallocated_budget < 0:
@@ -151,8 +164,7 @@ def _validate_text(plan: TravelPlan, request: TravelRequest, issues: list[Valida
     for path, value in _text_fields(plan):
         if path == "currency":
             continue
-        if MONEY_PATTERN.search(value):
-            issues.append(_issue(path, "monetary values must use numeric fields, not prose", "currency_validation_failed"))
+        _validate_monetary_text(path, value, plan, request, issues)
         lowered = value.lower()
         for phrase in PROHIBITED_ROUTE_PHRASES:
             if phrase in lowered:
@@ -160,9 +172,68 @@ def _validate_text(plan: TravelPlan, request: TravelRequest, issues: list[Valida
         for avoid in request.avoid:
             if avoid and avoid.lower() in lowered:
                 issues.append(_issue(path, f"contradicts avoid constraint '{avoid}'", "semantic_validation_failed"))
-    required = "Routes, distances, accessibility, and travel times"
-    if required not in plan.verification_required:
-        issues.append(_issue("verification_required", f"must include {required}", "semantic_validation_failed"))
+    _validate_route_verification(plan, issues)
+
+
+def _validate_monetary_text(
+    path: str,
+    value: str,
+    plan: TravelPlan,
+    request: TravelRequest,
+    issues: list[ValidationIssue],
+) -> None:
+    if not MONEY_PATTERN.search(value) and not CONVERSION_PATTERN.search(value):
+        return
+    requested_currency = request.currency.upper()
+    upper = value.upper()
+    for code in CURRENCY_CODES - {requested_currency}:
+        if re.search(rf"\b{code}\b", upper):
+            issues.append(_issue(path, f"foreign currency code {code} is not allowed", "currency_validation_failed"))
+    requested_symbol = CURRENCY_SYMBOLS.get(requested_currency)
+    for code, symbol in CURRENCY_SYMBOLS.items():
+        if code != requested_currency and symbol != requested_symbol and symbol in value:
+            issues.append(_issue(path, f"foreign currency symbol {symbol} is not allowed", "currency_validation_failed"))
+    if CONVERSION_PATTERN.search(value):
+        issues.append(_issue(path, "currency conversion language is not allowed", "currency_validation_failed"))
+    if TOTAL_CLAIM_PATTERN.search(value):
+        for amount in _requested_currency_amounts(value, requested_currency):
+            tolerance = max(
+                MONETARY_CONTRADICTION_TOLERANCE_ABSOLUTE,
+                plan.estimated_total * MONETARY_CONTRADICTION_TOLERANCE_RATIO,
+            )
+            if abs(amount - plan.estimated_total) > tolerance:
+                issues.append(
+                    _issue(
+                        path,
+                        f"prose amount {amount:.2f} conflicts with estimated_total {plan.estimated_total:.2f}",
+                        "currency_validation_failed",
+                    )
+                )
+
+
+def _requested_currency_amounts(value: str, requested_currency: str) -> list[float]:
+    amounts: list[float] = []
+    requested_symbol = CURRENCY_SYMBOLS.get(requested_currency)
+    for match in REQUESTED_AMOUNT_PATTERN.finditer(value):
+        symbol_amount, code_amount, code = match.groups()
+        if symbol_amount is not None and requested_symbol and match.group(0).strip().startswith(requested_symbol):
+            amounts.append(float(symbol_amount.replace(",", "")))
+        elif code and code.upper() == requested_currency:
+            amounts.append(float(code_amount.replace(",", "")))
+    return amounts
+
+
+def _validate_route_verification(plan: TravelPlan, issues: list[ValidationIssue]) -> None:
+    text = " ".join(plan.verification_required).lower()
+    coverage = {
+        "routes": bool(re.search(r"\brout(?:e|es|ing)\b", text)),
+        "distance": "distance" in text or "distances" in text,
+        "accessibility": "accessibility" in text or "accessible" in text,
+        "travel times": bool(re.search(r"\b(?:travel time|travel times|journey time|journey times|transit duration|transit durations)\b", text)),
+    }
+    for concept, present in coverage.items():
+        if not present:
+            issues.append(_issue("verification_required", f"missing semantic coverage for {concept}", "semantic_validation_failed"))
 
 
 def _validate_semantics(plan: TravelPlan, issues: list[ValidationIssue], strict_llm: bool) -> None:
@@ -237,7 +308,22 @@ def _looks_like_generic_transport(text: str) -> bool:
 
 
 def _normalize(text: str) -> str:
-    return re.sub(r"\W+", " ", text).strip().lower()
+    key = re.sub(r"\W+", " ", text).strip().lower()
+    synonyms = {
+        "hotel": "lodging",
+        "accommodation": "lodging",
+        "flight": "flights",
+        "airfare": "flights",
+        "transport": "local transport",
+        "transportation": "local transport",
+        "dining": "food",
+        "meals": "food",
+        "meal": "food",
+        "activity": "activities",
+        "attractions": "activities",
+        "attraction": "activities",
+    }
+    return synonyms.get(key, key)
 
 
 def _issue(path: str, message: str, category: str) -> ValidationIssue:

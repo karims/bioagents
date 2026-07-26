@@ -33,6 +33,7 @@ class TravelPlannerWorkflow:
     composer_repair_succeeded: bool = False
     composer_structured_output_used: bool = False
     composer_provider_mode: str | None = None
+    composer_budget_normalized: bool = False
 
     def run(
         self,
@@ -74,22 +75,27 @@ class TravelPlannerWorkflow:
             self.composer_repair_succeeded = exc.repair_succeeded
             self.composer_structured_output_used = exc.structured_output_used
             self.composer_provider_mode = exc.provider_mode
+            self.composer_budget_normalized = exc.budget_normalized
             if emit is not None:
                 emit("composer_mode=failed")
                 emit(f"composer_error={exc.category}")
                 emit(f"composer_provider_mode={exc.provider_mode or 'unknown'}")
+                emit(f"composer_budget_normalized={str(exc.budget_normalized).lower()}")
                 emit(
                     "composer_initial_validation="
-                    f"{'failed' if exc.validation_errors else 'not_applicable'}"
+                    f"{'failed' if exc.initial_validation_errors else 'not_applicable'}"
                 )
-                emit(f"composer_validation_error_count={len(exc.validation_errors)}")
+                emit(f"composer_initial_validation_error_count={len(exc.initial_validation_errors)}")
                 emit(f"composer_repair_attempted={str(exc.repair_attempted).lower()}")
                 emit("composer_repair_result=failed")
+                emit(f"composer_repair_validation_error_count={len(exc.repair_validation_errors)}")
                 emit(
                     f"composer_structured_output_used={str(exc.structured_output_used).lower()}"
                 )
-                for error in exc.validation_errors[:5]:
-                    emit(f"composer_validation_error={error}")
+                for error in exc.initial_validation_errors[:5]:
+                    emit(f"composer_initial_validation_error={error}")
+                for error in exc.repair_validation_errors[:5]:
+                    emit(f"composer_repair_validation_error={error}")
             raise
 
         self.composer_mode = result.mode
@@ -99,23 +105,28 @@ class TravelPlannerWorkflow:
         self.composer_repair_succeeded = result.repair_succeeded
         self.composer_structured_output_used = result.structured_output_used
         self.composer_provider_mode = result.provider_mode
+        self.composer_budget_normalized = result.budget_normalized
         if emit is not None:
             emit(f"composer_mode={result.mode}")
             emit(f"composer_error={result.error_category or 'none'}")
             emit(f"composer_provider_mode={result.provider_mode or 'unknown'}")
+            emit(f"composer_budget_normalized={str(result.budget_normalized).lower()}")
             emit(
                 "composer_initial_validation="
-                f"{'passed' if result.mode == 'llm_structured' else 'failed' if result.repair_attempted or result.validation_errors else 'not_applicable'}"
+                f"{'passed' if not result.initial_validation_errors and result.mode in {'llm_structured', 'deterministic_fallback'} else 'failed' if result.initial_validation_errors else 'not_applicable'}"
             )
-            emit(f"composer_validation_error_count={len(result.validation_errors)}")
+            emit(f"composer_initial_validation_error_count={len(result.initial_validation_errors)}")
             emit(f"composer_repair_attempted={str(result.repair_attempted).lower()}")
             emit(
                 "composer_repair_result="
                 f"{'succeeded' if result.repair_succeeded else 'not_attempted' if not result.repair_attempted else 'failed'}"
             )
+            emit(f"composer_repair_validation_error_count={len(result.repair_validation_errors)}")
             emit(f"composer_structured_output_used={str(result.structured_output_used).lower()}")
-            for error in result.validation_errors[:5]:
-                emit(f"composer_validation_error={error}")
+            for error in result.initial_validation_errors[:5]:
+                emit(f"composer_initial_validation_error={error}")
+            for error in result.repair_validation_errors[:5]:
+                emit(f"composer_repair_validation_error={error}")
         return result.plan
 
     def to_task(self) -> Task:
