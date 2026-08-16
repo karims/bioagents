@@ -31,7 +31,7 @@ class Policy:
 
     def ranking_key(self, hypothesis: Hypothesis) -> tuple[float, float, float, float]:
         return (
-            hypothesis.confidence,
+            hypothesis.score,
             float(hypothesis.support),
             -float(hypothesis.opposition),
             0.0,

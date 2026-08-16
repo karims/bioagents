@@ -42,7 +42,7 @@ class ClassifiedHypothesis:
     source_agent: str
     category: str
     rank: int
-    confidence: float
+    score: float
     support: int
     opposition: int
 
@@ -68,7 +68,7 @@ def classify_hypotheses(hypotheses: list[Hypothesis], currency: str) -> list[Cla
                 source_agent=hypothesis.source,
                 category=CATEGORY_BY_SOURCE.get(hypothesis.source, "other"),
                 rank=index,
-                confidence=hypothesis.confidence,
+                score=hypothesis.score,
                 support=hypothesis.support,
                 opposition=hypothesis.opposition,
             )

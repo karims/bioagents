@@ -42,7 +42,7 @@ def cluster_hypotheses(
 
 
 def merge_cluster(cluster: list[Hypothesis]) -> Hypothesis:
-    representative = max(cluster, key=lambda hypothesis: (hypothesis.confidence, -len(hypothesis.text)))
+    representative = max(cluster, key=lambda hypothesis: (hypothesis.score, -len(hypothesis.text)))
     sources = sorted({source for hypothesis in cluster for source in hypothesis.sources})
     critic_sources = sorted(
         {source for hypothesis in cluster for source in hypothesis.critic_sources}
@@ -51,7 +51,7 @@ def merge_cluster(cluster: list[Hypothesis]) -> Hypothesis:
     return Hypothesis(
         text=representative.text,
         source=representative.source,
-        confidence=max(hypothesis.confidence for hypothesis in cluster),
+        score=max(hypothesis.score for hypothesis in cluster),
         support=sum(hypothesis.support for hypothesis in cluster),
         sources=sources,
         opposition=sum(hypothesis.opposition for hypothesis in cluster),
