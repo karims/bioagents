@@ -1,15 +1,24 @@
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 from bioagents.core.models import CritiqueSubmission, Hypothesis, HypothesisSubmission, Submission
 from bioagents.core.skills import get_skill_descriptions
 from bioagents.core.task import Task
 from bioagents.llm.provider import Provider
 
+AgentRole = Literal["generator", "critic", "synthesizer", "evaluator"]
+"""What an agent contributes to a run, independent of its domain.
+
+Policies must schedule and weight agents by ``role``, never by ``name``. Name-based
+dispatch is why the bee and immune policies are inert on any task type other than
+``pr_review`` (see ROADMAP.md Phase 0 and Phase 4).
+"""
+
 
 @dataclass
 class Agent:
     name: str
+    role: AgentRole = "generator"
     skills: list[str] = field(default_factory=list)
     outputs: list[Submission] = field(default_factory=list)
     fallback_text: str | None = None
@@ -57,6 +66,7 @@ class Agent:
 @dataclass
 class CriticAgent:
     name: str
+    role: AgentRole = "critic"
     skills: list[str] = field(default_factory=lambda: ["evaluate_risk", "identify_tradeoffs"])
     last_provider_warning: str | None = field(default=None, init=False)
 

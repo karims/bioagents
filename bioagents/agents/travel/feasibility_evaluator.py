@@ -12,6 +12,7 @@ class FeasibilityEvaluatorAgent(Agent):
     def __init__(self, provider: Provider | None = None):
         super().__init__(
             name="feasibility_evaluator_agent",
+            role="evaluator",
             skills=["check_feasibility", "check_constraints", "identify_tradeoffs"],
             fallback_text="Challenge one overcrowded, expensive, mixed-currency, unsupported-routing, or constraint-breaking idea.",
             provider=provider,
