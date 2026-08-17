@@ -1,6 +1,0 @@
-openai<3.0,>=1.0
-requests<3.0,>=2.31
-typer<1.0,>=0.12
-
-[dev]
-pytest<9,>=8

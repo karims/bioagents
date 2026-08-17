@@ -7,6 +7,7 @@ class SolutionGeneratorAgent(Agent):
     def __init__(self, provider: Provider | None = None):
         super().__init__(
             name="solution_agent",
+            role="synthesizer",
             skills=["rewrite", "suggest_strategy"],
             fallback_text="add a guard before the risky access",
             provider=provider,

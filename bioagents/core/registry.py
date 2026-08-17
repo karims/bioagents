@@ -52,14 +52,14 @@ def get_blackboard(names: list[str] | None, policy_name: str | None = None) -> B
         if name == "reinforce":
             rules.append(
                 ReinforceOnRepeatRule(
-                    confidence_bump=policy.reinforcement_bump or 0.05,
+                    score_bump=policy.reinforcement_bump or 0.05,
                     trail_increment=policy.trail_increment or 0.0,
                 )
             )
             continue
         if name == "contradict":
             critique_rules.append(
-                ContradictRule(confidence_penalty=policy.contradiction_penalty or 0.08)
+                ContradictRule(score_penalty=policy.contradiction_penalty or 0.08)
             )
             continue
         if name == "decay":

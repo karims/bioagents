@@ -44,7 +44,7 @@ class BeePolicy(Policy):
 
     def ranking_key(self, hypothesis) -> tuple[float, float, float, float]:
         return (
-            hypothesis.confidence + (hypothesis.novelty_score * 0.15),
+            hypothesis.score + (hypothesis.novelty_score * 0.15),
             float(hypothesis.support),
             hypothesis.novelty_score,
             -float(hypothesis.opposition),

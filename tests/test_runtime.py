@@ -32,7 +32,7 @@ def build_runtime() -> SwarmRuntime:
             name="bug_agent",
             outputs=[
                 HypothesisSubmission(
-                    hypothesis=Hypothesis(text="possible bug", source="bug_agent", confidence=0.6)
+                    hypothesis=Hypothesis(text="possible bug", source="bug_agent", score=0.6)
                 )
             ],
         ),
@@ -43,7 +43,7 @@ def build_runtime() -> SwarmRuntime:
                     hypothesis=Hypothesis(
                         text="performance issue",
                         source="performance_agent",
-                        confidence=0.55,
+                        score=0.55,
                     )
                 )
             ],

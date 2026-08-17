@@ -8,6 +8,20 @@ This document explains the theoretical intuition behind three policies:
 
 These are not exact implementations of the classical algorithms, but **adaptations of their core ideas** into a hypothesis-ranking and multi-agent reasoning framework.
 
+> **Read this first.** Two caveats apply to everything below.
+>
+> 1. **The behaviour described is aspirational in two places.** `BeePolicy` and
+>    `ImmunePolicy` activate on hardcoded agent *names*, so outside
+>    `pr_review`-style tasks no agent matches, `novelty_score` and `anomaly_score`
+>    remain zero, and `bee` ranks identically to `default`. Rebuilding these as
+>    genuine ACO / ABC / CLONALG implementations — with regional pheromone,
+>    abandonment counters, and affinity-proportional cloning — is Phase 4 of
+>    [ROADMAP.md](ROADMAP.md).
+> 2. **The comparisons below are reasoned, not measured.** No benchmark currently
+>    supports any claim that one policy outperforms another on any task class.
+>    Treat the interpretations as design intent. Phase 6 of the roadmap exists to
+>    replace them with measured results.
+
 ---
 
 ## 🐜 AntPolicy — Ant Colony Optimization (ACO)
@@ -39,7 +53,7 @@ hypothesis.trail_strength = max(hypothesis.trail_strength, 0.12)
 
 - Ranking prioritizes:
   1. Trail strength (collective belief)
-  2. Confidence
+  2. Score
   3. Support
   4. Low opposition
 
@@ -93,11 +107,11 @@ hypothesis.trail_strength = max(hypothesis.trail_strength, 0.08)
 ### Ranking Strategy
 
 ```python
-confidence + (novelty_score * 0.15)
+score + (novelty_score * 0.15)
 ```
 
 👉 Hybrid scoring:
-- Confidence (quality)
+- Score (heuristic quality proxy)
 - Novelty (diversity)
 - Support (agreement)
 
@@ -145,7 +159,7 @@ hypothesis.anomaly_score = max(hypothesis.anomaly_score, 0.15)
 ```python
 (
     anomaly_score,
-    confidence - (opposition * 0.08),
+    score - (opposition * 0.08),
     support,
     -opposition
 )
@@ -171,7 +185,9 @@ hypothesis.anomaly_score = max(hypothesis.anomaly_score, 0.15)
 
 ## ⚖️ Comparison Summary
 
-| Policy | Strength | Weakness | Use Case |
+*Design intent, not benchmark results — see the caveat at the top of this file.*
+
+| Policy | Intended strength | Intended weakness | Target use case |
 |--------|----------|----------|----------|
 | Ant    | Strong convergence | Gets stuck early | Stable environments |
 | Bee    | Balanced exploration | Slightly complex | General reasoning |

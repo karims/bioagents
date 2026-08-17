@@ -211,8 +211,8 @@ def test_ant_policy_changes_rule_parameters() -> None:
     default_board = get_blackboard(["reinforce", "decay", "prune"], policy_name="default")
     ant_board = get_blackboard(["reinforce", "decay", "prune"], policy_name="ant")
 
-    assert default_board.rules[0].confidence_bump == 0.05
-    assert ant_board.rules[0].confidence_bump == 0.08
+    assert default_board.rules[0].score_bump == 0.05
+    assert ant_board.rules[0].score_bump == 0.08
     assert ant_board.rules[0].trail_increment > default_board.rules[0].trail_increment
     assert default_board.step_rules[0].decay_amount == 0.02
     assert ant_board.step_rules[0].decay_amount == 0.01
@@ -225,11 +225,11 @@ def test_ant_policy_preserves_repeated_ideas_more_strongly() -> None:
     from bioagents.core.models import Hypothesis
 
     for board in (default_board, ant_board):
-        board.add_hypothesis(Hypothesis(text="idea", source="a", confidence=0.6))
-        board.add_hypothesis(Hypothesis(text="idea", source="a", confidence=0.6))
+        board.add_hypothesis(Hypothesis(text="idea", source="a", score=0.6))
+        board.add_hypothesis(Hypothesis(text="idea", source="a", score=0.6))
         board.apply_step_rules()
 
-    assert ant_board.get_all()[0].confidence > default_board.get_all()[0].confidence
+    assert ant_board.get_all()[0].score > default_board.get_all()[0].score
     assert ant_board.get_all()[0].trail_strength > default_board.get_all()[0].trail_strength
 
 
@@ -273,8 +273,8 @@ def test_immune_policy_changes_rule_parameters() -> None:
     default_board = get_blackboard(["contradict", "decay", "prune"], policy_name="default")
     immune_board = get_blackboard(["contradict", "decay", "prune"], policy_name="immune")
 
-    assert default_board.critique_rules[0].confidence_penalty == 0.08
-    assert immune_board.critique_rules[0].confidence_penalty == 0.12
+    assert default_board.critique_rules[0].score_penalty == 0.08
+    assert immune_board.critique_rules[0].score_penalty == 0.12
     assert default_board.step_rules[0].decay_amount == 0.02
     assert immune_board.step_rules[0].decay_amount == 0.03
 
@@ -286,12 +286,12 @@ def test_immune_policy_strengthens_critic_effect() -> None:
     immune_board = get_blackboard(["contradict"], policy_name="immune")
 
     for board in (default_board, immune_board):
-        board.add_hypothesis(Hypothesis(text="idea", source="a", confidence=0.6))
+        board.add_hypothesis(Hypothesis(text="idea", source="a", score=0.6))
 
     default_board.add_critique(CritiqueSubmission(target_text="idea", source="critic"))
     immune_board.add_critique(CritiqueSubmission(target_text="idea", source="critic"))
 
-    assert immune_board.get_all()[0].confidence < default_board.get_all()[0].confidence
+    assert immune_board.get_all()[0].score < default_board.get_all()[0].score
 
 
 def test_immune_policy_assigns_anomaly_score_to_risk_agents() -> None:

@@ -27,7 +27,7 @@ class AntPolicy(Policy):
     def ranking_key(self, hypothesis) -> tuple[float, float, float, float]:
         return (
             hypothesis.trail_strength,
-            hypothesis.confidence,
+            hypothesis.score,
             float(hypothesis.support),
             -float(hypothesis.opposition),
         )

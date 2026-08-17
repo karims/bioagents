@@ -40,7 +40,7 @@ class ImmunePolicy(Policy):
     def ranking_key(self, hypothesis) -> tuple[float, float, float, float]:
         return (
             hypothesis.anomaly_score,
-            hypothesis.confidence - (hypothesis.opposition * 0.08),
+            hypothesis.score - (hypothesis.opposition * 0.08),
             float(hypothesis.support),
             -float(hypothesis.opposition),
         )

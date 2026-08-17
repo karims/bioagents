@@ -7,9 +7,9 @@ from bioagents.core.selector import HypothesisSelector
 
 def test_selector_sorts_hypotheses_in_expected_order() -> None:
     hypotheses = [
-        Hypothesis(text="low", source="a", confidence=0.4, support=5, opposition=0),
-        Hypothesis(text="mid", source="b", confidence=0.7, support=2, opposition=1),
-        Hypothesis(text="high", source="c", confidence=0.7, support=3, opposition=0),
+        Hypothesis(text="low", source="a", score=0.4, support=5, opposition=0),
+        Hypothesis(text="mid", source="b", score=0.7, support=2, opposition=1),
+        Hypothesis(text="high", source="c", score=0.7, support=3, opposition=0),
     ]
 
     ranked = HypothesisSelector().select(hypotheses)
@@ -19,9 +19,9 @@ def test_selector_sorts_hypotheses_in_expected_order() -> None:
 
 def test_selector_top_k_truncates_results() -> None:
     hypotheses = [
-        Hypothesis(text="a", source="a", confidence=0.9),
-        Hypothesis(text="b", source="b", confidence=0.8),
-        Hypothesis(text="c", source="c", confidence=0.7),
+        Hypothesis(text="a", source="a", score=0.9),
+        Hypothesis(text="b", source="b", score=0.8),
+        Hypothesis(text="c", source="c", score=0.7),
     ]
 
     ranked = HypothesisSelector(top_k=2).select(hypotheses)
@@ -59,7 +59,7 @@ def test_cluster_aggregation_sums_fields_and_merges_sources() -> None:
         Hypothesis(
             text="null pointer exception when accessing profile",
             source="a",
-            confidence=0.7,
+            score=0.7,
             support=2,
             sources=["a"],
             opposition=1,
@@ -68,7 +68,7 @@ def test_cluster_aggregation_sums_fields_and_merges_sources() -> None:
         Hypothesis(
             text="this may cause a null pointer exception when accessing profile",
             source="b",
-            confidence=0.6,
+            score=0.6,
             support=3,
             sources=["b"],
             opposition=2,
@@ -81,7 +81,7 @@ def test_cluster_aggregation_sums_fields_and_merges_sources() -> None:
     assert len(ranked) == 1
     assert ranked[0].support == 5
     assert ranked[0].opposition == 3
-    assert ranked[0].confidence == 0.7
+    assert ranked[0].score == 0.7
     assert ranked[0].sources == ["a", "b"]
     assert ranked[0].critic_sources == ["critic_a", "critic_b"]
 
@@ -99,8 +99,8 @@ def test_clustering_is_more_conservative_for_low_overlap_phrases() -> None:
 
 def test_ant_policy_ranks_by_trail_strength() -> None:
     hypotheses = [
-        Hypothesis(text="high_conf", source="a", confidence=0.9, trail_strength=0.1),
-        Hypothesis(text="strong_trail", source="b", confidence=0.6, trail_strength=0.5),
+        Hypothesis(text="high_conf", source="a", score=0.9, trail_strength=0.1),
+        Hypothesis(text="strong_trail", source="b", score=0.6, trail_strength=0.5),
     ]
 
     ranked = HypothesisSelector(policy=AntPolicy()).rank(hypotheses)
@@ -110,8 +110,8 @@ def test_ant_policy_ranks_by_trail_strength() -> None:
 
 def test_bee_policy_values_novelty_signal() -> None:
     hypotheses = [
-        Hypothesis(text="novel", source="a", confidence=0.5, novelty_score=0.4),
-        Hypothesis(text="stable", source="b", confidence=0.52, novelty_score=0.0),
+        Hypothesis(text="novel", source="a", score=0.5, novelty_score=0.4),
+        Hypothesis(text="stable", source="b", score=0.52, novelty_score=0.0),
     ]
 
     ranked = HypothesisSelector(policy=BeePolicy()).rank(hypotheses)
@@ -121,8 +121,8 @@ def test_bee_policy_values_novelty_signal() -> None:
 
 def test_immune_policy_values_anomaly_signal() -> None:
     hypotheses = [
-        Hypothesis(text="fix", source="a", confidence=0.8, anomaly_score=0.0),
-        Hypothesis(text="risk", source="b", confidence=0.5, anomaly_score=0.5),
+        Hypothesis(text="fix", source="a", score=0.8, anomaly_score=0.0),
+        Hypothesis(text="risk", source="b", score=0.5, anomaly_score=0.5),
     ]
 
     ranked = HypothesisSelector(policy=ImmunePolicy()).rank(hypotheses)

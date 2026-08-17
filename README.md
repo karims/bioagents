@@ -120,20 +120,27 @@ bioagents run demos/sample_task.json --policy bee --top-k 3
   {
     "text": "Database query inside loop creates N+1 performance issue; batch fetch profiles instead.",
     "source": "performance_agent",
-    "confidence": 0.61
+    "score": 0.61
   },
   {
     "text": "Accessing user.profile.email without null check may cause runtime errors.",
     "source": "bug_agent",
-    "confidence": 0.55
+    "score": 0.55
   },
   {
     "text": "Refactor loop to prefetch related data and add null-safe access.",
     "source": "solution_agent",
-    "confidence": 0.52
+    "score": 0.52
   }
 ]
 ```
+
+> **What `score` is not.** It is a heuristic ordering weight, not a probability
+> and not a measure of correctness. Every hypothesis starts at 0.5 and is moved by
+> fixed increments for agreement, contradiction, and decay. Nothing in the current
+> runtime compares a hypothesis against the input, so only the relative ordering
+> carries information — and that ordering reflects agent agreement, not accuracy.
+> Replacing this with a measured fitness signal is Phase 1 of [ROADMAP.md](ROADMAP.md).
 
 ---
 
@@ -254,19 +261,26 @@ Example:
 bioagents run demos/sample_task.json --policy ant
 ```
 
+> **Current limitation.** The `bee` and `immune` policies select and weight agents
+> by hardcoded agent *names* (`bug_agent`, `performance_agent`, ...), so they only
+> take effect on `pr_review`-style tasks. On other task types — including
+> `travel_planning` — no agent name matches, `novelty_score` and `anomaly_score`
+> stay at zero, and `bee` produces the same ranking as `default`. Only `ant`
+> behaves differently everywhere, because it does not match on names. Moving
+> policies to role-based dispatch is Phase 4 of [ROADMAP.md](ROADMAP.md).
+
 ---
 
-# 📚 More Examples
+# 📚 Roadmap and examples
 
-We are adding more domain-specific examples in:
+The current demos are `demos/sample_task.json` (PR review),
+`demos/document_task.json`, and `demos/travel_paris.json`.
 
-👉 `EXAMPLES.md`
-
-Planned domains:
-- Code review
-- Incident analysis
-- Product reasoning
-- Strategy exploration
+For where this is going — a real fitness signal, model-driven variation
+operators, embedding-based clustering, policies rebuilt as actual ACO/ABC/CLONALG
+algorithms, and a benchmark to justify the policy comparison table — see
+[ROADMAP.md](ROADMAP.md). It also covers the application domains the engine is
+suited to, and the ones it is not.
 
 ---
 
@@ -311,10 +325,32 @@ pytest
 
 ---
 
-# ⚠️ Notes
+# ⚠️ Status and known limitations
 
-- LLM fallback is enabled  
-- Clustering is heuristic (for now)  
-- Agents reason, not act (yet)  
+BioAgents is at `0.1.x` and is best understood as a working skeleton with an
+honest roadmap, not a finished framework.
+
+- **`score` is not confidence.** See the note under the PR review example.
+- **Reinforcement rarely fires under a live LLM.** The blackboard keys hypotheses
+  on exact normalized text, so two agents must produce near-identical sentences to
+  reinforce each other. It fires reliably in fallback mode, where agent output is
+  a constant.
+- **Clustering is near-duplicate detection**, not semantic. It uses
+  `difflib.SequenceMatcher`, so the same idea phrased two ways will not merge.
+- **Policies are name-gated**, so `bee` and `immune` are inert outside
+  `pr_review`. See the note in the Policies section.
+- **Each agent emits one sentence per step**, which keeps the hypothesis
+  population small.
+- **Agents reason; they do not act.** No file edits, no API calls.
+- **LLM fallback is enabled**, so every command runs without a provider
+  configured — with correspondingly weaker output.
+
+Each of these has a corresponding phase in [ROADMAP.md](ROADMAP.md).
+
+---
+
+# 📄 License
+
+MIT — see [LICENSE](LICENSE).
 
 ---
