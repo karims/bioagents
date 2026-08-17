@@ -414,13 +414,10 @@ generation — no generation-verification gap means no leverage.
 Layer B — the schema/composition machinery — is planned for extraction into its
 own repository, **`proofmark`**. **Not yet; this roadmap does not depend on it.**
 
-*A proof mark is the stamp struck into a barrel or an ingot after it has passed a
-proof test — evidence that the piece was actually put under load and survived,
-applied by the proof house rather than the maker.* That is precisely the library's
-job: it does not merely shape output to a schema, it tests the output and stamps
-it, and when the piece fails it tells you which test it failed. The name was
-checked as unclaimed on PyPI; verify GitHub and do a trademark sanity-check before
-publishing.
+A proof mark is the stamp something gets once it's been tested — which is the
+library's job: it doesn't just shape output to a schema, it checks the output, and
+tells you which check failed when one does. The name was unclaimed on PyPI; verify
+GitHub and do a trademark sanity-check before publishing.
 
 Tagline: *proofmark — structured LLM output that has been tested, not just typed.*
 
